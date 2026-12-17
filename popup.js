@@ -8,8 +8,30 @@
     if (!steamId || !/^\d{17}$/.test(steamId)) return null;
     try {
       const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 3500);
+      const tid = setTimeout(() => ctrl.abort(), 4000);
+
+      // Get stored API keys to forward in headers
+      const keys = await new Promise(resolve => {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], resolve);
+        } else {
+          resolve({
+            faceitApiKey: localStorage.getItem('faceitApiKey') || '',
+            steamApiKey: localStorage.getItem('steamApiKey') || ''
+          });
+        }
+      });
+
+      const headers = {};
+      if (keys.faceitApiKey && keys.faceitApiKey.trim()) {
+        headers['x-faceit-key'] = keys.faceitApiKey.trim();
+      }
+      if (keys.steamApiKey && keys.steamApiKey.trim()) {
+        headers['x-steam-key'] = keys.steamApiKey.trim();
+      }
+
       const res = await fetch(`http://127.0.0.1:3000/player-info?steamid=${steamId}`, {
+        headers,
         signal: ctrl.signal
       });
       clearTimeout(tid);
@@ -29,11 +51,16 @@
           badgesContainer.appendChild(b);
         }
 
-        // VAC badge
+        // VAC / Game Ban badge
         const vacBadge = document.createElement('span');
-        if (info.vacBanned === 1) {
+        const hasBan = info.vacBanned === 1 || (info.steamBans && (info.steamBans.vacBanned || info.steamBans.numberOfVACBans > 0 || info.steamBans.numberOfGameBans > 0));
+        if (hasBan) {
           vacBadge.className = 'pi-badge pi-badge--danger';
-          vacBadge.textContent = '🚫 VAC BAN';
+          if (info.steamBans && info.steamBans.daysSinceLastBan > 0) {
+            vacBadge.textContent = `🚫 BAN (${info.steamBans.daysSinceLastBan} дн. назад)`;
+          } else {
+            vacBadge.textContent = '🚫 VAC BAN';
+          }
         } else {
           vacBadge.className = 'pi-badge pi-badge--success';
           vacBadge.textContent = '✅ VAC: Чисто';
@@ -61,6 +88,23 @@
           hoursB.textContent = '🎮 CS2: 0 ч.';
         }
         badgesContainer.appendChild(hoursB);
+
+        // FACEIT badge
+        if (info.faceit && (info.faceit.level || info.faceit.elo)) {
+          const fb = document.createElement('span');
+          const lvl = Number(info.faceit.level) || 0;
+          if (lvl >= 8) {
+            fb.className = 'pi-badge pi-badge--faceit-high';
+          } else if (lvl >= 4) {
+            fb.className = 'pi-badge pi-badge--faceit-mid';
+          } else {
+            fb.className = 'pi-badge pi-badge--faceit-low';
+          }
+          const eloStr = info.faceit.elo ? ` • ${info.faceit.elo} ELO` : '';
+          const wrStr = info.faceit.winRate ? ` (${info.faceit.winRate}%)` : '';
+          fb.textContent = `FACEIT LVL ${info.faceit.level || '?'}${eloStr}${wrStr}`;
+          badgesContainer.appendChild(fb);
+        }
       }
 
       return info;
@@ -141,7 +185,9 @@ const i18n = {
     gsiCopyCmdBtn: "📋 Скопировать команду запуска",
     gsiCopyCmdSuccess: "Скопировано!",
     gsiDownloadCfgBtn: "📥 Скачать конфиг CS2",
-    gsiInstallPathLabel: "Путь установки:"
+    gsiInstallPathLabel: "Путь установки:",
+    apiKeysTitle: "API-ключи (опционально)",
+    apiKeySaved: "Сохранено"
   },
   en: {
     appTitle: "CS2 Profile Checker",
@@ -191,7 +237,9 @@ const i18n = {
     gsiCopyCmdBtn: "📋 Copy Launch Command",
     gsiCopyCmdSuccess: "Copied!",
     gsiDownloadCfgBtn: "📥 Download CS2 Config",
-    gsiInstallPathLabel: "Install path:"
+    gsiInstallPathLabel: "Install path:",
+    apiKeysTitle: "API Keys (optional)",
+    apiKeySaved: "Saved"
   }
 };
 
@@ -427,6 +475,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   const autoOpenFaceit = document.getElementById('autoOpenFaceit');
   const autoOpenCsstats = document.getElementById('autoOpenCsstats');
 
+  // API Keys inputs
+  const faceitApiKeyInput = document.getElementById('faceitApiKeyInput');
+  const toggleFaceitKeyBtn = document.getElementById('toggleFaceitKeyBtn');
+  const steamApiKeyInput = document.getElementById('steamApiKeyInput');
+  const toggleSteamKeyBtn = document.getElementById('toggleSteamKeyBtn');
+  const apiKeysStatus = document.getElementById('apiKeysStatus');
+
   const customTagsList = document.getElementById('customTagsList');
   const newTagName = document.getElementById('newTagName');
   const newTagColor = document.getElementById('newTagColor');
@@ -481,6 +536,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     autoOpenCs2tracker.checked = autoOpenSettings.cs2tracker;
     autoOpenFaceit.checked = autoOpenSettings.faceit;
     autoOpenCsstats.checked = autoOpenSettings.csstats;
+
+    // Load API Keys from chrome.storage.local
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], (keyRes) => {
+        if (faceitApiKeyInput && keyRes.faceitApiKey) faceitApiKeyInput.value = keyRes.faceitApiKey;
+        if (steamApiKeyInput && keyRes.steamApiKey) steamApiKeyInput.value = keyRes.steamApiKey;
+      });
+    } else {
+      if (faceitApiKeyInput) faceitApiKeyInput.value = localStorage.getItem('faceitApiKey') || '';
+      if (steamApiKeyInput) steamApiKeyInput.value = localStorage.getItem('steamApiKey') || '';
+    }
 
     applyI18n(currentLang);
     renderQuickTags();
@@ -540,6 +606,72 @@ document.addEventListener('DOMContentLoaded', async () => {
   autoOpenCs2tracker.addEventListener('change', saveAutoOpenSettings);
   autoOpenFaceit.addEventListener('change', saveAutoOpenSettings);
   autoOpenCsstats.addEventListener('change', saveAutoOpenSettings);
+
+  // API Keys password visibility toggle and auto-save
+  let apiKeyStatusTimer = null;
+  function showApiKeySavedIndicator() {
+    if (!apiKeysStatus) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    apiKeysStatus.textContent = `✓ ${dict.apiKeySaved || 'Сохранено'}`;
+    if (apiKeyStatusTimer) clearTimeout(apiKeyStatusTimer);
+    apiKeyStatusTimer = setTimeout(() => {
+      if (apiKeysStatus) apiKeysStatus.textContent = '';
+    }, 2000);
+  }
+
+  function saveApiKey(keyName, value) {
+    const trimmed = value.trim();
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [keyName]: trimmed }, () => {
+        showApiKeySavedIndicator();
+      });
+    } else {
+      localStorage.setItem(keyName, trimmed);
+      showApiKeySavedIndicator();
+    }
+  }
+
+  if (faceitApiKeyInput) {
+    faceitApiKeyInput.addEventListener('change', () => {
+      saveApiKey('faceitApiKey', faceitApiKeyInput.value);
+    });
+    faceitApiKeyInput.addEventListener('blur', () => {
+      saveApiKey('faceitApiKey', faceitApiKeyInput.value);
+    });
+  }
+
+  if (toggleFaceitKeyBtn && faceitApiKeyInput) {
+    toggleFaceitKeyBtn.addEventListener('click', () => {
+      if (faceitApiKeyInput.type === 'password') {
+        faceitApiKeyInput.type = 'text';
+        toggleFaceitKeyBtn.textContent = '🔒';
+      } else {
+        faceitApiKeyInput.type = 'password';
+        toggleFaceitKeyBtn.textContent = '👁️';
+      }
+    });
+  }
+
+  if (steamApiKeyInput) {
+    steamApiKeyInput.addEventListener('change', () => {
+      saveApiKey('steamApiKey', steamApiKeyInput.value);
+    });
+    steamApiKeyInput.addEventListener('blur', () => {
+      saveApiKey('steamApiKey', steamApiKeyInput.value);
+    });
+  }
+
+  if (toggleSteamKeyBtn && steamApiKeyInput) {
+    toggleSteamKeyBtn.addEventListener('click', () => {
+      if (steamApiKeyInput.type === 'password') {
+        steamApiKeyInput.type = 'text';
+        toggleSteamKeyBtn.textContent = '🔒';
+      } else {
+        steamApiKeyInput.type = 'password';
+        toggleSteamKeyBtn.textContent = '👁️';
+      }
+    });
+  }
 
   settingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
   closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));

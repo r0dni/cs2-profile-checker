@@ -1340,3 +1340,78 @@ body.detached #app {
   border-color: rgba(14, 165, 233, 0.3);
   color: #38bdf8;
 }
+
+/* API Keys Settings Section */
+.api-key-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.api-key-label {
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.input-password-row {
+  display: flex;
+  gap: 6px;
+}
+
+.input-password-row input[type="password"],
+.input-password-row input[type="text"] {
+  flex: 1;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--text-primary);
+  font-size: 11px;
+  outline: none;
+  font-family: monospace;
+}
+
+.input-password-row input:focus {
+  border-color: var(--accent-orange);
+}
+
+.pass-toggle-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  font-size: 12px;
+}
+
+.api-keys-status {
+  font-size: 10px;
+  color: var(--accent-green);
+  min-height: 14px;
+  font-weight: 500;
+  transition: opacity 0.2s ease;
+}
+
+/* FACEIT Badges */
+.pi-badge--faceit-low {
+  background: rgba(100, 116, 139, 0.15);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+.pi-badge--faceit-mid {
+  background: rgba(234, 179, 8, 0.15);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+.pi-badge--faceit-high {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+  font-weight: 700;
+}

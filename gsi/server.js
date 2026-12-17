@@ -30,76 +30,188 @@ function extractXmlTag(xml, tag) {
 /**
  * Fetch a URL with a timeout (ms).  Returns the full response body string.
  */
-function httpsGet(url, timeoutMs) {
+/**
+ * Fetch a URL with a timeout (ms) and custom headers. Returns status and body.
+ */
+function httpsRequest(url, headers = {}, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, {
-      headers: {
-        'User-Agent': 'CS2ProfileChecker/1.0 (node.js)',
-        'Accept': 'text/xml,application/xml,text/plain;q=0.9'
-      }
-    }, (res) => {
-      if (res.statusCode !== 200) {
-        res.resume();
-        return reject(new Error(`Steam HTTP ${res.statusCode}`));
-      }
+    const defaultHeaders = {
+      'User-Agent': 'CS2ProfileChecker/1.0 (node.js)',
+      'Accept': 'application/json,text/xml,text/plain;q=0.9',
+      ...headers
+    };
+
+    const req = https.get(url, { headers: defaultHeaders }, (res) => {
       let body = '';
       res.on('data', c => { body += c; });
-      res.on('end', () => resolve(body));
+      res.on('end', () => resolve({ statusCode: res.statusCode, body }));
     });
     req.setTimeout(timeoutMs, () => { req.destroy(); reject(new Error('timeout')); });
     req.on('error', reject);
   });
 }
 
+function httpsGet(url, timeoutMs) {
+  return httpsRequest(url, { 'Accept': 'text/xml,application/xml,text/plain;q=0.9' }, timeoutMs)
+    .then(({ statusCode, body }) => {
+      if (statusCode !== 200) {
+        throw new Error(`Steam HTTP ${statusCode}`);
+      }
+      return body;
+    });
+}
+
 /**
- * Fetch and parse Steam profile XML for one steamid64.
- * Caches results in playerInfoCache; deduplicates concurrent requests via
- * playerInfoPending.
+ * Fetch FACEIT profile and stats for steamid64.
  */
-async function fetchPlayerInfo(steamid) {
+async function fetchFaceitData(steamid, faceitKey) {
+  if (!faceitKey) return null;
+  try {
+    const playerRes = await httpsRequest(
+      `https://open.faceit.com/data/v4/players?game=cs2&game_player_id=${encodeURIComponent(steamid)}`,
+      { 'Authorization': `Bearer ${faceitKey}` },
+      3500
+    );
+
+    if (playerRes.statusCode === 404) {
+      return null;
+    }
+    if (playerRes.statusCode !== 200) {
+      return null;
+    }
+
+    const pData = JSON.parse(playerRes.body);
+    const cs2Game = pData.games && pData.games.cs2;
+    const faceitResult = {
+      nickname: pData.nickname || null,
+      level: (cs2Game && cs2Game.skill_level) || pData.skill_level || null,
+      elo: (cs2Game && cs2Game.faceit_elo) || null,
+      winRate: null
+    };
+
+    // Optional winrate check if player_id is available
+    if (pData.player_id) {
+      try {
+        const statsRes = await httpsRequest(
+          `https://open.faceit.com/data/v4/players/${pData.player_id}/stats/cs2`,
+          { 'Authorization': `Bearer ${faceitKey}` },
+          2500
+        );
+        if (statsRes.statusCode === 200) {
+          const sData = JSON.parse(statsRes.body);
+          if (sData.lifetime && sData.lifetime['Win Rate %']) {
+            faceitResult.winRate = sData.lifetime['Win Rate %'];
+          }
+        }
+      } catch (err) {
+        // Win rate is optional, ignore error
+      }
+    }
+
+    return faceitResult;
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * Fetch Steam bans via Steam Web API ISteamUser/GetPlayerBans/v1
+ */
+async function fetchSteamBans(steamid, steamApiKey) {
+  if (!steamApiKey) return null;
+  try {
+    const res = await httpsRequest(
+      `https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/?key=${encodeURIComponent(steamApiKey)}&steamids=${encodeURIComponent(steamid)}`,
+      {},
+      3500
+    );
+    if (res.statusCode !== 200) return null;
+
+    const data = JSON.parse(res.body);
+    if (data.players && data.players.length > 0) {
+      const p = data.players[0];
+      return {
+        communityBanned: Boolean(p.CommunityBanned),
+        vacBanned: Boolean(p.VACBanned),
+        numberOfVACBans: p.NumberOfVACBans || 0,
+        daysSinceLastBan: p.DaysSinceLastBan !== undefined ? p.DaysSinceLastBan : 0,
+        numberOfGameBans: p.NumberOfGameBans || 0,
+        economyBan: p.EconomyBan || 'none'
+      };
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * Fetch and parse Steam profile XML, FACEIT, and Steam Web API bans for one steamid64.
+ * Uses composite cache key (steamid + api key flags/hashes) to refresh if keys are added.
+ */
+async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
+  const cacheKey = `${steamid}:${faceitKey ? 'F1' : 'F0'}:${steamApiKey ? 'S1' : 'S0'}`;
+
   // 1. Cache hit
-  const cached = playerInfoCache.get(steamid);
+  const cached = playerInfoCache.get(cacheKey);
   if (cached && Date.now() - cached.cachedAt < PLAYER_INFO_TTL) {
     return cached.data;
   }
 
   // 2. Already in-flight → reuse the same promise
-  if (playerInfoPending.has(steamid)) {
-    return playerInfoPending.get(steamid);
+  if (playerInfoPending.has(cacheKey)) {
+    return playerInfoPending.get(cacheKey);
   }
 
-  // 3. Fire request
+  // 3. Fire requests concurrently
   const promise = (async () => {
     try {
-      const xml = await httpsGet(
-        `https://steamcommunity.com/profiles/${steamid}/?xml=1`,
-        4000
-      );
+      // Parallel fetch: Steam XML, FACEIT, Steam Web API
+      const [xmlPromise, faceitPromise, steamBansPromise] = [
+        httpsGet(`https://steamcommunity.com/profiles/${steamid}/?xml=1`, 4000).catch(err => {
+          return null;
+        }),
+        fetchFaceitData(steamid, faceitKey),
+        fetchSteamBans(steamid, steamApiKey)
+      ];
 
-      const privacyState  = extractXmlTag(xml, 'privacyState')   || 'unknown';
-      const vacBanned     = parseInt(extractXmlTag(xml, 'vacBanned') || '0', 10);
-      const tradeBanState = extractXmlTag(xml, 'tradeBanState')   || 'None';
-      const memberSince   = extractXmlTag(xml, 'memberSince')     || null;
+      const [xml, faceit, steamBans] = await Promise.all([xmlPromise, faceitPromise, steamBansPromise]);
 
-      // Parse CS2 hours from <mostPlayedGames> block
+      let privacyState = 'unknown';
+      let vacBanned = 0;
+      let tradeBanState = 'None';
+      let memberSince = null;
       let cs2Hours = null;
-      const gamesBlockMatch = xml.match(/<mostPlayedGames>([\s\S]*?)<\/mostPlayedGames>/);
-      if (gamesBlockMatch) {
-        const gamesBlock = gamesBlockMatch[1];
-        // Split into individual <mostPlayedGame> entries
-        const gameEntries = gamesBlock.match(/<mostPlayedGame>[\s\S]*?<\/mostPlayedGame>/g) || [];
-        for (const entry of gameEntries) {
-          // Check for CS2 appid (730) or gameLink containing /730
-          const gameLink = extractXmlTag(entry, 'gameLink') || '';
-          const appid    = extractXmlTag(entry, 'appID')    || '';
-          if (appid === '730' || gameLink.includes('/730')) {
-            const hours = extractXmlTag(entry, 'hoursOnRecord');
-            if (hours) {
-              // "1,240" or "240.5" → keep as string, normalised
-              cs2Hours = hours.replace(/,/g, '');
+
+      if (xml) {
+        privacyState  = extractXmlTag(xml, 'privacyState')   || 'unknown';
+        vacBanned     = parseInt(extractXmlTag(xml, 'vacBanned') || '0', 10);
+        tradeBanState = extractXmlTag(xml, 'tradeBanState')   || 'None';
+        memberSince   = extractXmlTag(xml, 'memberSince')     || null;
+
+        // Parse CS2 hours from <mostPlayedGames> block
+        const gamesBlockMatch = xml.match(/<mostPlayedGames>([\s\S]*?)<\/mostPlayedGames>/);
+        if (gamesBlockMatch) {
+          const gamesBlock = gamesBlockMatch[1];
+          const gameEntries = gamesBlock.match(/<mostPlayedGame>[\s\S]*?<\/mostPlayedGame>/g) || [];
+          for (const entry of gameEntries) {
+            const gameLink = extractXmlTag(entry, 'gameLink') || '';
+            const appid    = extractXmlTag(entry, 'appID')    || '';
+            if (appid === '730' || gameLink.includes('/730')) {
+              const hours = extractXmlTag(entry, 'hoursOnRecord');
+              if (hours) {
+                cs2Hours = hours.replace(/,/g, '');
+              }
+              break;
             }
-            break;
           }
+        }
+      }
+
+      // If Steam Web API bans returned, enhance vac/game ban data
+      if (steamBans) {
+        if (steamBans.vacBanned || steamBans.numberOfVACBans > 0) {
+          vacBanned = 1;
         }
       }
 
@@ -111,10 +223,12 @@ async function fetchPlayerInfo(steamid) {
         tradeBanState,
         memberSince,
         cs2Hours,
+        faceit: faceit || null,
+        steamBans: steamBans || null,
         cachedAt: Date.now()
       };
 
-      playerInfoCache.set(steamid, { data, cachedAt: Date.now() });
+      playerInfoCache.set(cacheKey, { data, cachedAt: Date.now() });
       return data;
     } catch (err) {
       const data = {
@@ -124,14 +238,14 @@ async function fetchPlayerInfo(steamid) {
         cachedAt: Date.now()
       };
       // Cache errors briefly (30 s) to avoid hammering on network issues
-      playerInfoCache.set(steamid, { data, cachedAt: Date.now() - PLAYER_INFO_TTL + 30000 });
+      playerInfoCache.set(cacheKey, { data, cachedAt: Date.now() - PLAYER_INFO_TTL + 30000 });
       return data;
     } finally {
-      playerInfoPending.delete(steamid);
+      playerInfoPending.delete(cacheKey);
     }
   })();
 
-  playerInfoPending.set(steamid, promise);
+  playerInfoPending.set(cacheKey, promise);
   return promise;
 }
 
@@ -141,10 +255,11 @@ async function fetchPlayerInfo(steamid) {
 function prewarmPlayerInfo(steamids) {
   for (const sid of steamids) {
     if (!sid || sid === 'observer') continue;
-    const cached = playerInfoCache.get(sid);
+    const cacheKey = `${sid}:F0:S0`;
+    const cached = playerInfoCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < PLAYER_INFO_TTL) continue;
-    if (playerInfoPending.has(sid)) continue;
-    fetchPlayerInfo(sid).catch(() => {}); // intentionally fire-and-forget
+    if (playerInfoPending.has(cacheKey)) continue;
+    fetchPlayerInfo(sid, '', '').catch(() => {}); // intentionally fire-and-forget
   }
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -163,7 +278,7 @@ let lastPacketTime = Date.now();
 const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-faceit-key, x-steam-key');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -323,7 +438,10 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    fetchPlayerInfo(steamid).then(data => {
+    const faceitKey = req.headers['x-faceit-key'] ? String(req.headers['x-faceit-key']).trim() : '';
+    const steamKey = req.headers['x-steam-key'] ? String(req.headers['x-steam-key']).trim() : '';
+
+    fetchPlayerInfo(steamid, faceitKey, steamKey).then(data => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(data));
     }).catch(err => {

@@ -164,6 +164,23 @@
         </div>
 
         <div class="setting-item">
+          <label data-i18n="apiKeysTitle">API-ключи (опционально)</label>
+          <div class="api-key-group">
+            <label class="api-key-label" for="faceitApiKeyInput">FACEIT Data API Key</label>
+            <div class="input-password-row">
+              <input type="password" id="faceitApiKeyInput" placeholder="Bearer API Key..." autocomplete="off">
+              <button type="button" id="toggleFaceitKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <label class="api-key-label" for="steamApiKeyInput">Steam Web API Key</label>
+            <div class="input-password-row">
+              <input type="password" id="steamApiKeyInput" placeholder="Steam Web API Key..." autocomplete="off">
+              <button type="button" id="toggleSteamKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <div id="apiKeysStatus" class="api-keys-status"></div>
+          </div>
+        </div>
+
+        <div class="setting-item">
           <label data-i18n="tagsManagerLabel">Конструктор тегов</label>
           <div id="customTagsList" class="custom-tags-list">
             <!-- Active tags with delete buttons -->
