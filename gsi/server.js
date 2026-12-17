@@ -103,7 +103,7 @@ async function fetchFaceitData(steamid, faceitKey) {
     const playerRes = await httpsRequest(
       `https://open.faceit.com/data/v4/players?game=cs2&game_player_id=${encodeURIComponent(steamid)}`,
       { 'Authorization': `Bearer ${faceitKey}` },
-      3500
+      3000
     );
 
     if (playerRes.statusCode === 404) {
@@ -128,7 +128,7 @@ async function fetchFaceitData(steamid, faceitKey) {
         const statsRes = await httpsRequest(
           `https://open.faceit.com/data/v4/players/${pData.player_id}/stats/cs2`,
           { 'Authorization': `Bearer ${faceitKey}` },
-          2500
+          2000
         );
         if (statsRes.statusCode === 200) {
           const sData = JSON.parse(statsRes.body);
@@ -524,7 +524,7 @@ const server = http.createServer((req, res) => {
   res.end('Not Found');
 });
 
-const PORT = 3000;
+const PORT = Number(process.env.GSI_PORT) || 3000;
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`CS2 GSI Server running at http://127.0.0.1:${PORT}`);
 });

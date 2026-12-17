@@ -1,4 +1,8 @@
 
+  // Single place for the local GSI server address (keep in sync with gsi/server.js, cfg and manifest).
+  const GSI_PORT = 3000;
+  const GSI_BASE_URL = `http://127.0.0.1:${GSI_PORT}`;
+
   /**
    * Fetch /player-info from local GSI server and render info badges into container.
    * Returns the parsed data object or null if unavailable.
@@ -7,9 +11,6 @@
   async function fetchPlayerInfoBadges(steamId, badgesContainer) {
     if (!steamId || !/^\d{17}$/.test(steamId)) return null;
     try {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 4000);
-
       // Get stored API keys to forward in headers
       const keys = await new Promise(resolve => {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -30,11 +31,17 @@
         headers['x-steam-key'] = keys.steamApiKey.trim();
       }
 
-      const res = await fetch(`http://127.0.0.1:3000/player-info?steamid=${steamId}`, {
-        headers,
-        signal: ctrl.signal
-      });
-      clearTimeout(tid);
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 6000);
+      let res;
+      try {
+        res = await fetch(`${GSI_BASE_URL}/player-info?steamid=${steamId}`, {
+          headers,
+          signal: ctrl.signal
+        });
+      } finally {
+        clearTimeout(tid);
+      }
       if (!res.ok) return null;
       const info = await res.json();
       if (!info || !info.ok) return null;
@@ -172,7 +179,7 @@ const i18n = {
     invalidBackup: "Неверный формат файла бэкапа.",
     noNotesFound: "Заметки не найдены",
     tagNameRequired: "Введите имя тега.",
-    gsiWaiting: "Ожидание подключения к GSI (порт 3000)...",
+    gsiWaiting: `Ожидание подключения к GSI (порт ${GSI_PORT})...`,
     gsiConnected: "Подключено к CS2 (GSI Active)",
     gsiDisconnected: "Отключено от GSI",
     teamT: "Команда T",
@@ -224,7 +231,7 @@ const i18n = {
     invalidBackup: "Invalid backup file format.",
     noNotesFound: "No notes found",
     tagNameRequired: "Tag name is required.",
-    gsiWaiting: "Waiting for GSI connection (port 3000)...",
+    gsiWaiting: `Waiting for GSI connection (port ${GSI_PORT})...`,
     gsiConnected: "Connected to CS2 (GSI Active)",
     gsiDisconnected: "Disconnected from GSI",
     teamT: "Team T",
@@ -413,7 +420,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     gsiDownloadCfgBtn.addEventListener('click', () => {
       const cfgContent = '"CS2 Profile Checker GSI"\n' +
         '{\n' +
-        '  "uri"                  "http://127.0.0.1:3000"\n' +
+        '  "uri"                  "' + GSI_BASE_URL + '"\n' +
         '  "timeout"              "5.0"\n' +
         '  "buffer"               "0.2"\n' +
         '  "throttle"             "0.5"\n' +
@@ -1181,7 +1188,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function pollGsiState() {
     const dict = i18n[currentLang] || i18n.ru;
     try {
-      const res = await fetch('http://127.0.0.1:3000/status');
+      const res = await fetch(`${GSI_BASE_URL}/status`);
       const data = await res.json();
 
       if (data && data.connected) {
