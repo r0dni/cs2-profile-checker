@@ -1,19 +1,47 @@
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 
 // GSI auth token from CS2 config (gsi/gamestate_integration_cs2checker.cfg).
 // Override via env GSI_AUTH_TOKEN if desired.
 const GSI_AUTH_TOKEN = process.env.GSI_AUTH_TOKEN || 'CS2_CHECKER_TOKEN';
 const MAX_POST_BODY = 2 * 1024 * 1024; // 2 MB cap for GSI packets
+const MAX_CACHE_ENTRIES = 500;          // cap for /player-info cache
+const recentApiKeys = { faceitKey: '', steamApiKey: '' }; // last keys seen from popup
 
 const sessionPlayers = new Map();
 let lastMapName = '';
 let lastMapObj = null;
 
 // ─── /player-info cache & dedup ───────────────────────────────────────────────
-const playerInfoCache = new Map();   // steamid → { data, cachedAt }
-const playerInfoPending = new Map(); // steamid → Promise<data>
+const playerInfoCache = new Map();   // cacheKey → { data, cachedAt }
+const playerInfoPending = new Map(); // cacheKey → Promise<data>
 const PLAYER_INFO_TTL = 15 * 60 * 1000; // 15 min
+
+// Short stable hash for API keys so the cache refreshes when a key changes.
+function keyHash(key) {
+  return key ? crypto.createHash('sha256').update(key).digest('hex').slice(0, 12) : '0';
+}
+
+// Insert into cache enforcing a size limit (evict expired first, else oldest).
+function cacheSet(key, entry) {
+  playerInfoCache.set(key, entry);
+  while (playerInfoCache.size > MAX_CACHE_ENTRIES) {
+    const now = Date.now();
+    let evicted = false;
+    for (const [k, v] of playerInfoCache) {
+      if (playerInfoCache.size <= MAX_CACHE_ENTRIES) break;
+      if (now - v.cachedAt >= PLAYER_INFO_TTL) {
+        playerInfoCache.delete(k);
+        evicted = true;
+      }
+    }
+    if (!evicted) {
+      const oldestKey = playerInfoCache.keys().next().value;
+      playerInfoCache.delete(oldestKey);
+    }
+  }
+}
 
 /**
  * Extract the text content of the first XML tag with the given name.
@@ -155,7 +183,7 @@ async function fetchSteamBans(steamid, steamApiKey) {
  * Uses composite cache key (steamid + api key flags/hashes) to refresh if keys are added.
  */
 async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
-  const cacheKey = `${steamid}:${faceitKey ? 'F1' : 'F0'}:${steamApiKey ? 'S1' : 'S0'}`;
+  const cacheKey = `${steamid}:F${keyHash(faceitKey)}:S${keyHash(steamApiKey)}`;
 
   // 1. Cache hit
   const cached = playerInfoCache.get(cacheKey);
@@ -233,7 +261,7 @@ async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
         cachedAt: Date.now()
       };
 
-      playerInfoCache.set(cacheKey, { data, cachedAt: Date.now() });
+      cacheSet(cacheKey, { data, cachedAt: Date.now() });
       return data;
     } catch (err) {
       const data = {
@@ -243,7 +271,7 @@ async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
         cachedAt: Date.now()
       };
       // Cache errors briefly (30 s) to avoid hammering on network issues
-      playerInfoCache.set(cacheKey, { data, cachedAt: Date.now() - PLAYER_INFO_TTL + 30000 });
+      cacheSet(cacheKey, { data, cachedAt: Date.now() - PLAYER_INFO_TTL + 30000 });
       return data;
     } finally {
       playerInfoPending.delete(cacheKey);
@@ -258,13 +286,15 @@ async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
  * Pre-warm the cache for a list of steamids (fire-and-forget).
  */
 function prewarmPlayerInfo(steamids) {
+  const { faceitKey, steamApiKey } = recentApiKeys;
+  const cacheSuffix = `F${keyHash(faceitKey)}:S${keyHash(steamApiKey)}`;
   for (const sid of steamids) {
     if (!sid || sid === 'observer') continue;
-    const cacheKey = `${sid}:F0:S0`;
+    const cacheKey = `${sid}:${cacheSuffix}`;
     const cached = playerInfoCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < PLAYER_INFO_TTL) continue;
     if (playerInfoPending.has(cacheKey)) continue;
-    fetchPlayerInfo(sid, '', '').catch(() => {}); // intentionally fire-and-forget
+    fetchPlayerInfo(sid, faceitKey, steamApiKey).catch(() => {}); // intentionally fire-and-forget
   }
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -477,6 +507,8 @@ const server = http.createServer((req, res) => {
 
     const faceitKey = req.headers['x-faceit-key'] ? String(req.headers['x-faceit-key']).trim() : '';
     const steamKey = req.headers['x-steam-key'] ? String(req.headers['x-steam-key']).trim() : '';
+    recentApiKeys.faceitKey = faceitKey;
+    recentApiKeys.steamApiKey = steamKey;
 
     fetchPlayerInfo(steamid, faceitKey, steamKey).then(data => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
