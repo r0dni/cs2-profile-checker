@@ -366,7 +366,6 @@ const server = http.createServer((req, res) => {
         body = '';
         res.writeHead(413, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Payload Too Large' }));
-        req.destroy();
       }
     });
     req.on('end', () => {

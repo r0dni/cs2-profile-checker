@@ -14,7 +14,7 @@
 ## 3. Архитектура и ограничения стека
 
 - **Chrome Extension (Manifest V3):** запрещены inline-скрипты и inline-обработчики (`onclick="..."`) в `popup.html`. Вся логика — только в `popup.js`.
-- **Локальный GSI-сервер (`gsi/server.js`):** работает на `http://127.0.0.1:3000`.
+- **Локальный GSI-сервер (`gsi/server.js`):** работает на `http://127.0.0.1:3000` (порт можно переопределить `GSI_PORT`, синхронно меняя cfg, manifest и `GSI_PORT` в `popup.js`). POST `/` требует `auth.token` из cfg (`CS2_CHECKER_TOKEN` или `GSI_AUTH_TOKEN`); CORS разрешён только для `chrome-extension://` и loopback.
 - **Логика GSI:** Valve присылает пакеты фрагментами. `sessionPlayers` должен работать как накопительный кэш и очищаться ТОЛЬКО при смене `data.map.name` или при таймауте неактивности (> 30–60 сек). `lastMapObj` должен сохраняться между пакетами без узла `map`.
 - Для актуальной документации по Chrome Extensions API и Node.js обращайся к MCP `context7`.
 

@@ -4,7 +4,10 @@
   "description": "[Читать на русском языке](#russian) | [Read in English](#english)",
   "main": "popup.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node tests/server_test.js",
+    "start": "node gsi/server.js",
+    "check:server": "node --check gsi/server.js",
+    "check:popup": "node --check popup.js"
   },
   "repository": {
     "type": "git",
