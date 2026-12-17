@@ -103,6 +103,61 @@ async function run() {
     assert(res.json && res.json.map && res.json.map.name === 'de_inferno', 'map saved');
     assert(res.json && Array.isArray(res.json.players) && res.json.players.length === 1 && res.json.players[0].name === 'TestPlayer', 'player cached');
 
+    console.log('3b. Live roster without allplayers (own / observed player)');
+    const LOCAL = '76561198000000010';
+    const OBS1 = '76561198000000011';
+    const OBS2 = '76561198000000012';
+    const PA = '76561198000000013';
+    const PB = '76561198000000014';
+    const postGsi = body => request({ method: 'POST', path: '/', body: { ...body, auth: { token: TOKEN } } });
+    const mapDeMirage = { name: 'de_mirage', mode: 'competitive', phase: 'live', team_ct: { score: 0 }, team_t: { score: 0 } };
+
+    res = await postGsi({
+      provider: { steamid: LOCAL }, map: mapDeMirage,
+      player: { steamid: LOCAL, name: 'LocalHero', team: 'CT', state: { health: 100, armor: 100, helmet: true, money: 800 }, match_stats: { kills: 1, deaths: 0, assists: 0 } }
+    });
+    assert(res.status === 200, 'own player packet accepted');
+    res = await request({ path: '/status' });
+    let players = (res.json && res.json.players) || [];
+    assert(players.length === 1 && players[0].steamid === LOCAL, 'own player cached');
+    assert(players[0].isLocal === true && players[0].isObserved === true, 'own player flagged isLocal/isObserved');
+    assert(res.json.localSteamId === LOCAL && res.json.observedSteamId === LOCAL, 'status exposes localSteamId/observedSteamId');
+
+    res = await postGsi({
+      provider: { steamid: LOCAL }, map: mapDeMirage,
+      player: { steamid: OBS1, name: 'ObservedOne', team: 'T', state: { health: 80, armor: 50, helmet: false, money: 300 }, match_stats: { kills: 2, deaths: 1, assists: 0 } }
+    });
+    res = await request({ path: '/status' });
+    players = (res.json && res.json.players) || [];
+    const pLocal = players.find(p => p.steamid === LOCAL);
+    const pObs1 = players.find(p => p.steamid === OBS1);
+    assert(players.length === 2 && pLocal && pObs1, 'own + observed players present');
+    assert(pLocal && pLocal.isLocal === true && pLocal.isObserved === false, 'own player isLocal only');
+    assert(pObs1 && pObs1.isObserved === true && pObs1.isLocal === false, 'spectated player isObserved only');
+
+    res = await postGsi({
+      provider: { steamid: LOCAL }, map: mapDeMirage,
+      player: { steamid: OBS2, name: 'ObservedTwo', team: 'T', state: { health: 60, armor: 40, helmet: true, money: 100 }, match_stats: { kills: 3, deaths: 2, assists: 1 } }
+    });
+    res = await request({ path: '/status' });
+    players = (res.json && res.json.players) || [];
+    assert(players.length === 2 && players.some(p => p.steamid === LOCAL) && players.some(p => p.steamid === OBS2), 'previous observed player pruned');
+    assert(!players.some(p => p.steamid === OBS1), 'stale spectated entry removed');
+
+    res = await postGsi({
+      provider: { steamid: LOCAL }, map: mapDeMirage,
+      allplayers: {
+        [LOCAL]: { name: 'LocalHero', team: 'CT', state: { health: 100, armor: 100, helmet: true, money: 800 }, match_stats: { kills: 1, deaths: 0, assists: 0 } },
+        [PA]: { name: 'PlayerA', team: 'CT', state: { health: 90, armor: 90, helmet: true, money: 900 }, match_stats: { kills: 2, deaths: 1, assists: 0 } },
+        [PB]: { name: 'PlayerB', team: 'T', state: { health: 70, armor: 70, helmet: false, money: 700 }, match_stats: { kills: 3, deaths: 1, assists: 0 } }
+      },
+      player: { steamid: LOCAL, name: 'LocalHero', team: 'CT', state: { health: 100, armor: 100, helmet: true, money: 800 }, match_stats: { kills: 1, deaths: 0, assists: 0 } }
+    });
+    res = await request({ path: '/status' });
+    players = (res.json && res.json.players) || [];
+    assert(players.length === 3 && [LOCAL, PA, PB].every(id => players.some(p => p.steamid === id)), 'allplayers roster authoritative');
+    assert(!players.some(p => p.steamid === OBS2), 'stale observed entry removed when allplayers arrives');
+
     console.log('4. CORS / Origin guard');
     res = await request({ path: '/status', headers: { Origin: 'https://evil.example' } });
     assert(res.status === 403, 'foreign Origin rejected (403)');

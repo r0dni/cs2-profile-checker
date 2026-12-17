@@ -92,7 +92,7 @@
         } else if (info.privacyState !== 'public') {
           hoursB.textContent = '🎮 Часы скрыты';
         } else {
-          hoursB.textContent = '🎮 CS2: 0 ч.';
+          hoursB.textContent = '🎮 CS2: н/д';
         }
         badgesContainer.appendChild(hoursB);
 
@@ -1358,6 +1358,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       expandIcon.textContent = '▼';
 
       headerRow.appendChild(nameSpan);
+
+      if (player.isLocal) {
+        const roleSpan = document.createElement('span');
+        roleSpan.className = 'live-player-role live-player-role--local';
+        roleSpan.textContent = 'Вы';
+        roleSpan.title = 'Ваш аккаунт (provider.steamid)';
+        headerRow.appendChild(roleSpan);
+      } else if (player.isObserved) {
+        const roleSpan = document.createElement('span');
+        roleSpan.className = 'live-player-role live-player-role--observed';
+        roleSpan.textContent = '👁';
+        roleSpan.title = 'Наблюдаемый игрок (player.steamid)';
+        headerRow.appendChild(roleSpan);
+      }
+
       headerRow.appendChild(expandIcon);
       card.appendChild(headerRow);
 

@@ -179,6 +179,31 @@ async function fetchSteamBans(steamid, steamApiKey) {
 }
 
 /**
+ * Fetch CS2 hours via Steam Web API IPlayerService/GetOwnedGames (needs steamApiKey).
+ * Returns hours as string or null.
+ */
+async function fetchSteamCs2Hours(steamid, steamApiKey) {
+  if (!steamApiKey) return null;
+  try {
+    const res = await httpsRequest(
+      `https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=${encodeURIComponent(steamApiKey)}&steamid=${encodeURIComponent(steamid)}&include_appinfo=0&include_played_free_games=1`,
+      {},
+      3500
+    );
+    if (res.statusCode !== 200) return null;
+    const data = JSON.parse(res.body);
+    const games = data && data.response && data.response.games;
+    if (!Array.isArray(games)) return null;
+    const cs2 = games.find(g => Number(g.appid) === 730);
+    if (!cs2 || typeof cs2.playtime_forever !== 'number') return null;
+    const hours = cs2.playtime_forever / 60;
+    return String(hours >= 100 ? Math.round(hours) : Math.round(hours * 10) / 10);
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
  * Fetch and parse Steam profile XML, FACEIT, and Steam Web API bans for one steamid64.
  * Uses composite cache key (steamid + api key flags/hashes) to refresh if keys are added.
  */
@@ -199,16 +224,17 @@ async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
   // 3. Fire requests concurrently
   const promise = (async () => {
     try {
-      // Parallel fetch: Steam XML, FACEIT, Steam Web API
-      const [xmlPromise, faceitPromise, steamBansPromise] = [
+      // Parallel fetch: Steam XML, FACEIT, Steam Web API bans & owned games (CS2 hours)
+      const [xmlPromise, faceitPromise, steamBansPromise, steamHoursPromise] = [
         httpsGet(`https://steamcommunity.com/profiles/${steamid}/?xml=1`, 4000).catch(err => {
           return null;
         }),
         fetchFaceitData(steamid, faceitKey),
-        fetchSteamBans(steamid, steamApiKey)
+        fetchSteamBans(steamid, steamApiKey),
+        fetchSteamCs2Hours(steamid, steamApiKey)
       ];
 
-      const [xml, faceit, steamBans] = await Promise.all([xmlPromise, faceitPromise, steamBansPromise]);
+      const [xml, faceit, steamBans, apiCs2Hours] = await Promise.all([xmlPromise, faceitPromise, steamBansPromise, steamHoursPromise]);
 
       let privacyState = 'unknown';
       let vacBanned = 0;
@@ -239,6 +265,11 @@ async function fetchPlayerInfo(steamid, faceitKey = '', steamApiKey = '') {
             }
           }
         }
+      }
+
+      // Steam XML no longer includes mostPlayedGames; fall back to Web API hours
+      if (cs2Hours === null && apiCs2Hours !== null) {
+        cs2Hours = apiCs2Hours;
       }
 
       // If Steam Web API bans returned, enhance vac/game ban data
@@ -304,11 +335,16 @@ let latestMatchState = {
   map: null,
   round: null,
   players: [],
-  rawKeys: []
+  rawKeys: [],
+  localSteamId: null,
+  observedSteamId: null
 };
 
 let lastHeartbeat = Date.now();
 let lastPacketTime = Date.now();
+let localSteamId = '';      // provider.steamid — the user's own account
+let observedSteamId = '';   // player.steamid — currently played/spectated player
+const playerComponentPlayers = new Set(); // ids seen only via the `player` component
 
 // Only answer browser-origin requests from the extension (or loopback HTTP used
 // by the mock/test server). CS2 GSI, curl and desktop tools send no Origin.
@@ -343,9 +379,14 @@ const server = http.createServer((req, res) => {
     }
     if (Date.now() - lastPacketTime > 60000) {
       sessionPlayers.clear();
+      playerComponentPlayers.clear();
+      localSteamId = '';
+      observedSteamId = '';
       latestMatchState.players = [];
       latestMatchState.map = null;
       latestMatchState.round = null;
+      latestMatchState.localSteamId = null;
+      latestMatchState.observedSteamId = null;
       lastMapName = '';
       lastMapObj = null;
     }
@@ -385,19 +426,32 @@ const server = http.createServer((req, res) => {
 
         console.log("Получен пакет от CS2. Ключи:", Object.keys(data));
 
+        const packetLocalId = data.provider && data.provider.steamid ? String(data.provider.steamid) : '';
+
         let currentMapName = data.map?.name || data.provider?.map || null;
         if (currentMapName && currentMapName !== lastMapName) {
           sessionPlayers.clear();
+          playerComponentPlayers.clear();
+          observedSteamId = '';
           lastMapName = currentMapName;
         }
 
         // Выход в главное меню CS2: есть data.provider, но нет data.map и data.round
         if (data.provider && !data.map && !data.round) {
           sessionPlayers.clear();
+          playerComponentPlayers.clear();
+          localSteamId = '';
+          observedSteamId = '';
           lastMapObj = null;
           lastMapName = '';
           latestMatchState.map = null;
           latestMatchState.round = null;
+          latestMatchState.localSteamId = null;
+          latestMatchState.observedSteamId = null;
+        }
+
+        if (packetLocalId && (data.map || data.round || data.player)) {
+          localSteamId = packetLocalId;
         }
 
         if (data.map) {
@@ -451,22 +505,33 @@ const server = http.createServer((req, res) => {
                 deaths: pStats.deaths ?? existing.deaths ?? 0,
                 assists: pStats.assists ?? existing.assists ?? 0
               });
+              playerComponentPlayers.delete(steamid);
             }
           });
+
+          // allplayers is authoritative for the roster: drop stale observed-only entries
+          const allPlayerIds = new Set(Object.keys(data.allplayers));
+          for (const sid of Array.from(sessionPlayers.keys())) {
+            if (!allPlayerIds.has(sid) && sid !== localSteamId && sid !== observedSteamId) {
+              sessionPlayers.delete(sid);
+              playerComponentPlayers.delete(sid);
+            }
+          }
         }
 
         if (data.player && data.player.steamid) {
-          const localSteamId = data.player.steamid;
-          const existing = sessionPlayers.get(localSteamId) || {};
+          const observedId = String(data.player.steamid);
+          observedSteamId = observedId;
+          const existing = sessionPlayers.get(observedId) || {};
           const pState = data.player.state || {};
           const armor = typeof pState.armor === 'number' ? pState.armor : (data.player.armor ?? existing.armor ?? 0);
           const helmet = Boolean(pState.helmet ?? data.player.helmet ?? existing.helmet);
           const pStats = data.player.match_stats || {};
 
-          sessionPlayers.set(localSteamId, {
-            steamid: localSteamId,
-            steamId: localSteamId,
-            name: data.player.name || existing.name || 'You',
+          sessionPlayers.set(observedId, {
+            steamid: observedId,
+            steamId: observedId,
+            name: data.player.name || existing.name || 'Unknown',
             team: data.player.team || existing.team || 'unknown',
             hp: pState.health ?? existing.hp ?? 100,
             money: pState.money ?? existing.money ?? 0,
@@ -476,9 +541,28 @@ const server = http.createServer((req, res) => {
             deaths: pStats.deaths ?? existing.deaths ?? 0,
             assists: pStats.assists ?? existing.assists ?? 0
           });
+          if (data.allplayers && data.allplayers[observedId]) {
+            playerComponentPlayers.delete(observedId);
+          } else {
+            playerComponentPlayers.add(observedId);
+          }
         }
 
-        latestMatchState.players = Array.from(sessionPlayers.values());
+        // Without allplayers (normal play), keep the current observed/own player only
+        for (const sid of Array.from(playerComponentPlayers)) {
+          if (sid !== observedSteamId && sid !== localSteamId) {
+            sessionPlayers.delete(sid);
+            playerComponentPlayers.delete(sid);
+          }
+        }
+
+        latestMatchState.localSteamId = localSteamId || null;
+        latestMatchState.observedSteamId = observedSteamId || null;
+        latestMatchState.players = Array.from(sessionPlayers.values()).map(p => ({
+          ...p,
+          isLocal: p.steamid === localSteamId,
+          isObserved: p.steamid === observedSteamId
+        }));
 
         // Background pre-warm /player-info cache for all session players
         prewarmPlayerInfo(Array.from(sessionPlayers.keys()));
