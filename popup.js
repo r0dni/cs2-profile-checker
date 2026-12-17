@@ -415,18 +415,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         '{\n' +
         '  "uri"                  "http://127.0.0.1:3000"\n' +
         '  "timeout"              "5.0"\n' +
-        '  "buffer"               "0.1"\n' +
-        '  "throttle"             "0.2"\n' +
+        '  "buffer"               "0.2"\n' +
+        '  "throttle"             "0.5"\n' +
         '  "heartbeat"            "10.0"\n' +
+        '  "auth"\n' +
+        '  {\n' +
+        '    "token"              "CS2_CHECKER_TOKEN"\n' +
+        '  }\n' +
         '  "data"\n' +
         '  {\n' +
         '    "provider"           "1"\n' +
         '    "map"                "1"\n' +
         '    "round"              "1"\n' +
+        '    "player"             "1"\n' +
         '    "player_id"          "1"\n' +
         '    "player_state"       "1"\n' +
+        '    "player_weapons"     "1"\n' +
+        '    "player_match_stats" "1"\n' +
         '    "allplayers_id"      "1"\n' +
         '    "allplayers_state"   "1"\n' +
+        '    "allplayers_weapons" "1"\n' +
         '    "allplayers_match_stats" "1"\n' +
         '  }\n' +
         '}\n';

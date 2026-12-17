@@ -1,6 +1,11 @@
 const http = require('http');
 const https = require('https');
 
+// GSI auth token from CS2 config (gsi/gamestate_integration_cs2checker.cfg).
+// Override via env GSI_AUTH_TOKEN if desired.
+const GSI_AUTH_TOKEN = process.env.GSI_AUTH_TOKEN || 'CS2_CHECKER_TOKEN';
+const MAX_POST_BODY = 2 * 1024 * 1024; // 2 MB cap for GSI packets
+
 const sessionPlayers = new Map();
 let lastMapName = '';
 let lastMapObj = null;
@@ -275,10 +280,26 @@ let latestMatchState = {
 let lastHeartbeat = Date.now();
 let lastPacketTime = Date.now();
 
+// Only answer browser-origin requests from the extension (or loopback HTTP used
+// by the mock/test server). CS2 GSI, curl and desktop tools send no Origin.
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (/^chrome-extension:\/\//i.test(origin)) return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
 const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers['origin'];
+  if (origin && !isAllowedOrigin(origin)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Forbidden' }));
+    return;
+  }
+
+  res.setHeader('Access-Control-Allow-Origin', origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-faceit-key, x-steam-key');
+  if (origin) res.setHeader('Vary', 'Origin');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -306,12 +327,28 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'POST' && req.url === '/') {
     let body = '';
+    let bodyTooLarge = false;
     req.on('data', chunk => {
+      if (bodyTooLarge) return;
       body += chunk.toString();
+      if (body.length > MAX_POST_BODY) {
+        bodyTooLarge = true;
+        body = '';
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Payload Too Large' }));
+        req.destroy();
+      }
     });
     req.on('end', () => {
+      if (bodyTooLarge) return;
       try {
         const data = JSON.parse(body);
+        const token = data && data.auth && data.auth.token;
+        if (typeof token !== 'string' || token !== GSI_AUTH_TOKEN) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Invalid GSI token' }));
+          return;
+        }
         lastHeartbeat = Date.now();
         lastPacketTime = Date.now();
         latestMatchState.connected = true;
