@@ -1,6 +1,6 @@
 {
   "name": "cs2-profile-checker",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "[Читать на русском языке](#russian) | [Read in English](#english)",
   "main": "popup.js",
   "scripts": {
