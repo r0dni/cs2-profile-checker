@@ -194,7 +194,8 @@ const i18n = {
     gsiDownloadCfgBtn: "📥 Скачать конфиг CS2",
     gsiInstallPathLabel: "Путь установки:",
     apiKeysTitle: "API-ключи (опционально)",
-    apiKeySaved: "Сохранено"
+    apiKeySaved: "Сохранено",
+    recentBtn: "👥 Недавние"
   },
   en: {
     appTitle: "CS2 Profile Checker",
@@ -246,7 +247,8 @@ const i18n = {
     gsiDownloadCfgBtn: "📥 Download CS2 Config",
     gsiInstallPathLabel: "Install path:",
     apiKeysTitle: "API Keys (optional)",
-    apiKeySaved: "Saved"
+    apiKeySaved: "Saved",
+    recentBtn: "👥 Recent"
   }
 };
 
@@ -924,6 +926,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   csstatsBtn.addEventListener('click', async () => {
     await handleRedirect(id => `https://csstats.gg/player/${id}`);
   });
+
+  const recentSteamBtn = document.getElementById('recentSteamBtn');
+  if (recentSteamBtn) {
+    recentSteamBtn.addEventListener('click', async () => {
+      const rawValue = profileInput.value.trim();
+      const identifier = rawValue ? await resolveToSteamID64(rawValue) : null;
+      const base = identifier
+        ? `https://steamcommunity.com/profiles/${identifier}`
+        : 'https://steamcommunity.com/my';
+      const url = `${base}/friends/coplay/`;
+      if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+        chrome.tabs.create({ url });
+      } else {
+        window.open(url, '_blank', 'noopener');
+      }
+    });
+  }
 
   profileInput.addEventListener('input', async () => {
     if (errorMsg && !errorMsg.classList.contains('hidden')) {
