@@ -27,9 +27,13 @@ pub fn app_log(msg: impl AsRef<str>) {
     }
 }
 
-fn log_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         return Some(PathBuf::from(local).join("cs2-profile-checker"));
     }
     std::env::temp_dir().into()
+}
+
+fn log_dir() -> Option<PathBuf> {
+    data_dir()
 }

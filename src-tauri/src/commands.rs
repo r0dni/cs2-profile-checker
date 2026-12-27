@@ -1,17 +1,39 @@
+use crate::cdp::{cdp_commands, fetch_cef_targets, target_url, target_ws};
 use crate::player_info::is_steamid64;
 use crate::util::app_log;
 use crate::{hide_main_window, show_main_window, toggle_main_window, AppState};
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 use tauri::{AppHandle, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tokio_tungstenite::tungstenite::Message;
 
 #[tauri::command]
 pub fn get_status(state: State<'_, AppState>) -> Value {
     state.gsi.status_json()
+}
+
+#[tauri::command]
+pub fn notes_get_all(state: State<'_, AppState>) -> Value {
+    state.notes.get_all()
+}
+
+#[tauri::command]
+pub fn notes_set(state: State<'_, AppState>, key: String, value: Value) -> Result<(), String> {
+    state.notes.set(key, value)
+}
+
+#[tauri::command]
+pub fn notes_remove(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    state.notes.remove(&key)
+}
+
+#[tauri::command]
+pub fn notes_set_many(state: State<'_, AppState>, notes: Value) -> Result<(), String> {
+    match notes {
+        Value::Object(map) => state.notes.set_many(map),
+        _ => Err("notes must be a JSON object".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -55,76 +77,21 @@ fn normalize_profile_url(url: &str) -> &str {
     url.trim_end_matches('/')
 }
 
-async fn fetch_cef_targets() -> Option<Vec<Value>> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(800))
-        .build()
-        .ok()?;
-    let resp = client
-        .get("http://127.0.0.1:8080/json/list")
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
+/// Extract the SteamID from a CS2Tracker stats URL (`/stats/<id>` or `/ru/stats/<id>`).
+fn cs2tracker_steamid(url: &str) -> Option<String> {
+    if !url.contains("cs2tracker.gg") {
         return None;
     }
-    resp.json::<Vec<Value>>().await.ok()
-}
-
-/// Send CDP commands over a target WebSocket (127.0.0.1:8080) and collect
-/// their responses. Commands are matched by incrementing ids.
-async fn cdp_commands(ws_url: &str, commands: Vec<Value>) -> Result<Vec<Value>, String> {
-    let (stream, _) = tokio::time::timeout(
-        Duration::from_millis(2000),
-        tokio_tungstenite::connect_async(ws_url),
-    )
-    .await
-    .map_err(|_| "websocket connect timeout".to_string())?
-    .map_err(|e| e.to_string())?;
-    let (mut write, mut read) = stream.split();
-    let mut results = Vec::new();
-
-    for (index, mut command) in commands.into_iter().enumerate() {
-        let id = (index + 1) as i64;
-        command["id"] = json!(id);
-        write
-            .send(Message::Text(command.to_string().into()))
-            .await
-            .map_err(|e| e.to_string())?;
-
-        loop {
-            let next = tokio::time::timeout(Duration::from_millis(2000), read.next())
-                .await
-                .map_err(|_| "cdp response timeout".to_string())?
-                .ok_or_else(|| "cdp socket closed".to_string())?
-                .map_err(|e| e.to_string())?;
-            if let Message::Text(text) = next {
-                if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                    if value.get("id").and_then(|v| v.as_i64()) == Some(id) {
-                        results.push(value);
-                        break;
-                    }
-                }
-            }
-        }
+    let after = url.split("cs2tracker.gg").nth(1)?;
+    let path = after.split(['?', '#']).next().unwrap_or(after);
+    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let idx = parts.iter().position(|p| *p == "stats")?;
+    let id = parts.get(idx + 1)?;
+    if id.len() >= 15 && id.chars().all(|c| c.is_ascii_digit()) {
+        Some(id.to_string())
+    } else {
+        None
     }
-    let _ = write.close().await;
-    Ok(results)
-}
-
-fn target_ws(target: &Value) -> Option<String> {
-    target
-        .get("webSocketDebuggerUrl")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-}
-
-fn target_url(target: &Value) -> String {
-    target
-        .get("url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string()
 }
 
 /// Click the "+" button in the Steam overlay browser tab bar (chrome target
@@ -233,8 +200,8 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
 }
 
 /// Open a URL inside the Steam overlay CEF browser via the remote debugging
-/// endpoint: reuse an already opened CS2Tracker tab, otherwise create a new tab
-/// in the same overlay browser window; `window.open` is only a fallback.
+/// endpoint: if the same page is already open, do nothing; otherwise create a
+/// new tab in the same overlay browser window. `window.open` is only a fallback.
 async fn open_url_in_overlay(
     url: &str,
     preferred_profile_url: Option<&str>,
@@ -243,28 +210,22 @@ async fn open_url_in_overlay(
         .await
         .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
 
-    // Reuse an existing CS2Tracker tab in the overlay browser.
-    if url.contains("cs2tracker.gg/") {
-        if let Some(existing) = targets
+    // Same tracker page already open (e.g. the same profile's CS2Tracker tab):
+    // do not reload it and do not open a duplicate tab.
+    let tracker_steamid = cs2tracker_steamid(url);
+    let already_open = match &tracker_steamid {
+        Some(id) => targets
             .iter()
-            .find(|t| target_url(t).contains("cs2tracker.gg/"))
-        {
-            if let Some(ws) = target_ws(existing) {
-                let commands = vec![
-                    json!({"method": "Page.navigate", "params": { "url": url }}),
-                    json!({"method": "Page.bringToFront", "params": {}}),
-                ];
-                if let Ok(responses) = cdp_commands(&ws, commands).await {
-                    let navigate_failed = responses
-                        .first()
-                        .and_then(|r| r.get("error"))
-                        .is_some();
-                    if !navigate_failed {
-                        return Ok(());
-                    }
-                }
-            }
-        }
+            .any(|t| cs2tracker_steamid(&target_url(t)).as_deref() == Some(id.as_str())),
+        None => targets
+            .iter()
+            .any(|t| target_url(t).trim_end_matches('/') == url.trim_end_matches('/')),
+    };
+    if already_open {
+        app_log(format!(
+            "open_tracker: already open in overlay, skipping: {url}"
+        ));
+        return Ok(());
     }
 
     // Preferred way: add a neighboring tab in the overlay browser window.

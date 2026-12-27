@@ -9,7 +9,8 @@
 
 - **Автоперехват профиля из оверлея Steam**: открыл в игре `Tab` → навёл на игрока → иконка «Профиль» → Steam открыл профиль в оверлее → приложение само подставляет игрока и открывается поверх игры.
 - **Второй монитор**: если в системе есть второй монитор, окно размещается по центру второго монитора (в том числе при автопоказе из оверлея) и показывается без перехвата фокуса у игры.
-- **Авто-открытие CS2Tracker**: при открытии профиля в оверлее Steam страница CS2Tracker автоматически открывается соседней вкладкой в том же окне браузера оверлея (существующая вкладка CS2Tracker переиспользуется и переводится на нового игрока, без новых окон).
+- **Авто-открытие CS2Tracker**: при открытии нового профиля в оверлее Steam страница CS2Tracker автоматически открывается новой вкладкой в том же окне браузера оверлея; если вкладка CS2Tracker для этого профиля уже открыта, она не перезагружается и дубликат не создаётся.
+- **Заметки в оверлее**: в страницу Steam-профиля в оверлее добавляется плавающая панель CS2 Profile Checker с заметкой, историей имён (AKA) и временем обновления; панель сворачивается и автоматически обновляется при изменении заметки.
 - **Live-матч**: CS2 отправляет GSI на `127.0.0.1:3000`; показываются карта, счёт, команды и ростер (в обычной игре — свой и наблюдаемый игрок).
 - **Заметки и теги**: сохраняются локально; экспорт/импорт JSON (перенос заметок из старого расширения).
 - **Бейджи**: приватность, VAC/Game Ban, год аккаунта, часы CS2, FACEIT (если заданы API-ключи).
@@ -42,14 +43,14 @@ npm run app:release    # release-сборка + установщик (NSIS/MSI)
 
 ## Где хранятся данные
 
-- Заметки, настройки и API-ключи — локально в хранилище WebView2 (localStorage). Экспорт/импорт — кнопками в интерфейсе.
+- Заметки — в `%LOCALAPPDATA%\cs2-profile-checker\notes.json` (старые заметки из localStorage переносятся автоматически при первом запуске). Настройки и API-ключи — в localStorage WebView2. Экспорт/импорт — кнопками в интерфейсе.
 - Перенос из старого расширения: «Экспорт» в расширении → «Импорт» в десктоп-приложении.
 - Журнал приложения: `%LOCALAPPDATA%\cs2-profile-checker\app.log`.
 
 ## Структура
 
 - `ui/` — интерфейс: `index.html`, `bridge.js` (мост к Tauri), `app.js`, `styles.css`, `icons/`.
-- `src-tauri/` — Rust-бэкенд: `src/gsi.rs` (GSI-сервер), `src/player_info.rs` (Steam/FACEIT/кэш), `src/overlay.rs` (мониторинг профиля в оверлее через CEF/CDP), `src/commands.rs`, `src/lib.rs`.
+- `src-tauri/` — Rust-бэкенд: `src/gsi.rs` (GSI-сервер), `src/player_info.rs` (Steam/FACEIT/кэш), `src/overlay.rs` (мониторинг профиля в оверлее через CEF/CDP и панель заметок), `src/notes.rs` (хранилище заметок `notes.json`), `src/cdp.rs` (CDP-клиент), `src/commands.rs`, `src/lib.rs`.
 - `gsi/` — GSI-конфиг и legacy Node-сервер; `popup.*`, `manifest.json` — legacy Chrome-расширение.
 - `tests/` — автотесты legacy Node-сервера (`node tests/server_test.js`).
 
@@ -66,7 +67,8 @@ The old Chrome extension and Node server remain as a legacy option (`popup.*`, `
 
 - **Steam overlay auto-detection**: press `Tab` in game → hover a player → click the profile icon → the app picks up the Steam profile URL from the overlay and opens the player card on top of the game.
 - **Second monitor**: when a second monitor is present, the window is centered on it (including when auto-shown from the overlay) without stealing focus from the game.
-- **CS2Tracker auto-open**: opening a profile in the Steam overlay automatically opens CS2Tracker as a neighboring tab in the same overlay browser window, reusing the existing CS2Tracker tab when present (no new windows).
+- **CS2Tracker auto-open**: opening a new profile in the Steam overlay automatically opens CS2Tracker in a new tab in the same overlay browser window; if the CS2Tracker tab for that profile is already open, it is left untouched (no reload, no duplicate).
+- **Notes in the overlay**: a floating CS2 Profile Checker panel is injected into the Steam profile page showing the note, nickname history (AKA) and update time; it can be collapsed and updates automatically when the note changes.
 - **Live match** via CS2 GSI (`127.0.0.1:3000`), powered by the built-in Rust server.
 - **Notes, tags, nickname history**, JSON export/import (migrate notes from the old extension).
 - **Badges**: privacy, VAC/Game Ban, account year, CS2 hours, FACEIT (with optional API keys).

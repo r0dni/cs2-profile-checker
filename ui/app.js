@@ -511,7 +511,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) {}
   }
 
-  // Load settings & apply i18n
+  // Migrate notes from legacy localStorage into the Rust store, then load settings
+  if (window.CS2 && window.CS2.migrateLegacyNotes) {
+    try {
+      await window.CS2.migrateLegacyNotes();
+    } catch (e) {
+      console.error('Legacy notes migration failed:', e);
+    }
+  }
+
   storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags'], async (res) => {
     if (res.language) currentLang = res.language;
     if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
@@ -777,7 +785,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (piBadgesProfile) piBadgesProfile.innerHTML = '';
       return;
     }
-    storage.get([identifier], async (result) => {
+    let result = {};
+    try {
+      result = await window.CS2.notesGet(identifier);
+    } catch (e) {
+      console.error('notesGet failed:', e);
+    }
+    {
       const val = result && result[identifier];
       let currentText = '';
       let currentLastName = '';
@@ -825,13 +839,13 @@ document.addEventListener('DOMContentLoaded', async () => {
               namesHistory: history,
               updatedAt: new Date().toISOString()
             };
-            storage.set({ [identifier]: updatedObj });
+            await window.CS2.notesSet(identifier, updatedObj);
           }
         } catch (e) {
           console.error('Error fetching steam name:', e);
         }
       }
-    });
+    }
   }
 
   clearInputBtn.addEventListener('click', () => {
@@ -964,8 +978,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     noteStatus.textContent = dict.savingStatus;
 
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      storage.get([identifier], async (res) => {
+    debounceTimer = setTimeout(async () => {
+      let res = {};
+      try {
+        res = await window.CS2.notesGet(identifier);
+      } catch (e) {
+        console.error('notesGet failed:', e);
+      }
+      {
         const oldVal = res && res[identifier];
         let history = [];
         let lastN = '';
@@ -990,13 +1010,16 @@ document.addEventListener('DOMContentLoaded', async () => {
           updatedAt: new Date().toISOString()
         };
 
-        storage.set({ [identifier]: noteObj }, () => {
+        try {
+          await window.CS2.notesSet(identifier, noteObj);
           noteStatus.textContent = dict.savedStatus;
           setTimeout(() => {
             if (noteStatus.textContent === dict.savedStatus) noteStatus.textContent = '';
           }, 2000);
-        });
-      });
+        } catch (e) {
+          console.error('Saving note failed:', e);
+        }
+      }
     }, 500);
   });
 
@@ -1010,31 +1033,38 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    storage.remove(identifier, () => {
-      playerNote.value = '';
-      playerNote.classList.remove('expanded');
-      noteStatus.textContent = dict.deletedStatus;
-      setTimeout(() => {
-        if (noteStatus.textContent === dict.deletedStatus) {
-          noteStatus.textContent = '';
-        }
-      }, 2000);
-    });
+    try {
+      await window.CS2.notesRemove(identifier);
+    } catch (e) {
+      console.error('notesRemove failed:', e);
+    }
+    playerNote.value = '';
+    playerNote.classList.remove('expanded');
+    noteStatus.textContent = dict.deletedStatus;
+    setTimeout(() => {
+      if (noteStatus.textContent === dict.deletedStatus) {
+        noteStatus.textContent = '';
+      }
+    }, 2000);
   });
 
-  exportBtn.addEventListener('click', () => {
-    storage.get(null, (items) => {
-      const exportData = { ...items };
-      delete exportData.custom_tags;
-      delete exportData.language;
-      delete exportData.auto_paste;
-      delete exportData.auto_open_trackers;
-      delete exportData.faceitApiKey;
-      delete exportData.steamApiKey;
+  exportBtn.addEventListener('click', async () => {
+    let items = {};
+    try {
+      items = await window.CS2.notesGetAll();
+    } catch (e) {
+      console.error('notesGetAll failed:', e);
+    }
+    const exportData = { ...items };
+    delete exportData.custom_tags;
+    delete exportData.language;
+    delete exportData.auto_paste;
+    delete exportData.auto_open_trackers;
+    delete exportData.faceitApiKey;
+    delete exportData.steamApiKey;
 
-      const content = JSON.stringify(exportData, null, 2);
-      window.CS2.saveTextFile('cs2_notes_backup.json', content);
-    });
+    const content = JSON.stringify(exportData, null, 2);
+    window.CS2.saveTextFile('cs2_notes_backup.json', content);
   });
 
   async function applyImportText(text) {
@@ -1042,11 +1072,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const importedData = JSON.parse(text);
       if (typeof importedData === 'object' && importedData !== null) {
-        storage.set(importedData, async () => {
-          alert(dict.importedSuccess);
-          const identifier = await resolveToSteamID64(profileInput.value);
-          loadNoteForIdentifier(identifier);
+        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+        const notesToImport = {};
+        Object.entries(importedData).forEach(([key, value]) => {
+          if (!excludeKeys.includes(key)) notesToImport[key] = value;
         });
+        await window.CS2.notesSetMany(notesToImport);
+        alert(dict.importedSuccess);
+        const identifier = await resolveToSteamID64(profileInput.value);
+        loadNoteForIdentifier(identifier);
       } else {
         alert(dict.invalidBackup);
       }
@@ -1076,13 +1110,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     reader.readAsText(file);
   });
 
-  function renderNotesList(filterQuery = '') {
+  async function renderNotesList(filterQuery = '') {
     notesListContainer.innerHTML = '';
     const dict = i18n[currentLang] || i18n.ru;
 
-    storage.get(null, (items) => {
+    let items = {};
+    try {
+      items = await window.CS2.notesGetAll();
+    } catch (e) {
+      console.error('notesGetAll failed:', e);
+    }
+    {
       const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
-      const keys = Object.keys(items).filter(k => !excludeKeys.includes(k));       
+      const keys = Object.keys(items).filter(k => !excludeKeys.includes(k));
       const query = filterQuery.toLowerCase();
 
       const filteredKeys = keys.filter(key => {
@@ -1154,7 +1194,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
         notesListContainer.appendChild(itemEl);
       });
-    });
+    }
   }
 
   viewAllNotesBtn.addEventListener('click', () => {
@@ -1238,10 +1278,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const expandedPlayerIds = new Set();
 
-  function renderLiveTeams(players) {
+  async function renderLiveTeams(players) {
     try {
       const steamIds = players.map(p => p.steamid || p.steamId);
-      storage.get(steamIds, (notesMap) => {
+      let notesMap = {};
+      try {
+        notesMap = await window.CS2.notesGet(steamIds);
+      } catch (e) {
+        console.error('notesGet failed:', e);
+      }
+      {
         try {
           teamTList.innerHTML = '';
           teamCTList.innerHTML = '';
@@ -1269,7 +1315,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (e) {
           console.error('GSI Render error:', e);
         }
-      });
+      }
     } catch (e) {
       console.error('GSI Render error:', e);
     }
@@ -1309,35 +1355,40 @@ document.addEventListener('DOMContentLoaded', async () => {
       const currentName = sanitizeNickname(player.name);
 
       if (sid && currentName && currentName !== 'No Nickname' && currentName !== 'Invisible Name') {
-        storage.get([sid], (res) => {
-          if (res && res[sid]) {
-            const oldData = res[sid];
-            let existingText = '';
-            let history = [];
+        (async () => {
+          try {
+            const res = await window.CS2.notesGet(sid);
+            if (res && res[sid]) {
+              const oldData = res[sid];
+              let existingText = '';
+              let history = [];
 
-            if (typeof oldData === 'string') {
-              existingText = oldData;
-            } else if (oldData && typeof oldData === 'object') {
-              existingText = oldData.text || '';
-              if (Array.isArray(oldData.namesHistory)) {
-                history = [...oldData.namesHistory];
-              } else if (oldData.name) {
-                history = [oldData.name];
+              if (typeof oldData === 'string') {
+                existingText = oldData;
+              } else if (oldData && typeof oldData === 'object') {
+                existingText = oldData.text || '';
+                if (Array.isArray(oldData.namesHistory)) {
+                  history = [...oldData.namesHistory];
+                } else if (oldData.name) {
+                  history = [oldData.name];
+                }
+              }
+
+              if (currentName && !history.includes(currentName)) {
+                history.push(currentName);
+                const noteObjUpdated = {
+                  text: existingText,
+                  lastName: currentName,
+                  namesHistory: history,
+                  updatedAt: new Date().toISOString()
+                };
+                await window.CS2.notesSet(sid, noteObjUpdated);
               }
             }
-
-            if (currentName && !history.includes(currentName)) {
-              history.push(currentName);
-              const noteObjUpdated = {
-                text: existingText,
-                lastName: currentName,
-                namesHistory: history,
-                updatedAt: new Date().toISOString()
-              };
-              storage.set({ [sid]: noteObjUpdated });
-            }
+          } catch (e) {
+            console.error('notesGet/Set failed:', e);
           }
-        });
+        })();
       }
 
       const armor = player.armor !== undefined ? player.armor : 0;
@@ -1511,7 +1562,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.5.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.6.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

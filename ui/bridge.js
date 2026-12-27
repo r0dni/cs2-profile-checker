@@ -52,6 +52,30 @@
     return '';
   }
 
+  const SETTINGS_KEYS = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+
+  function legacyLocalNotes() {
+    const result = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || SETTINGS_KEYS.includes(key)) continue;
+      try {
+        result[key] = JSON.parse(localStorage.getItem(key));
+      } catch (e) {
+        result[key] = localStorage.getItem(key);
+      }
+    }
+    return result;
+  }
+
+  async function notesGetAllInternal() {
+    if (isTauri) {
+      const data = await invoke('notes_get_all');
+      return data && typeof data === 'object' ? data : {};
+    }
+    return legacyLocalNotes();
+  }
+
   window.CS2 = {
     isTauri,
 
@@ -127,6 +151,59 @@
     async writeClipboard(text) {
       if (isTauri) return await invoke('write_clipboard', { text: String(text || '') });
       return await navigator.clipboard.writeText(String(text || ''));
+    },
+
+    async notesGetAll() {
+      return await notesGetAllInternal();
+    },
+
+    async notesGet(identifiers) {
+      const ids = Array.isArray(identifiers) ? identifiers : [identifiers];
+      const all = await notesGetAllInternal();
+      const result = {};
+      ids.forEach(id => {
+        if (id && Object.prototype.hasOwnProperty.call(all, id)) result[id] = all[id];
+      });
+      return result;
+    },
+
+    async notesSet(key, value) {
+      if (isTauri) return await invoke('notes_set', { key, value });
+      localStorage.setItem(key, JSON.stringify(value));
+    },
+
+    async notesRemove(key) {
+      if (isTauri) return await invoke('notes_remove', { key });
+      localStorage.removeItem(key);
+    },
+
+    async notesSetMany(notes) {
+      if (isTauri) return await invoke('notes_set_many', { notes });
+      Object.entries(notes || {}).forEach(([key, value]) => {
+        localStorage.setItem(key, JSON.stringify(value));
+      });
+    },
+
+    // One-time migration of notes saved by older builds in localStorage (WebView2)
+    // into the Rust JSON store (`notes.json`).
+    async migrateLegacyNotes() {
+      if (!isTauri) return 0;
+      const legacy = legacyLocalNotes();
+      const keys = Object.keys(legacy);
+      if (!keys.length) return 0;
+
+      const existing = await notesGetAllInternal();
+      const toMigrate = {};
+      keys.forEach(key => {
+        if (!Object.prototype.hasOwnProperty.call(existing, key)) {
+          toMigrate[key] = legacy[key];
+        }
+      });
+      if (Object.keys(toMigrate).length) {
+        await invoke('notes_set_many', { notes: toMigrate });
+      }
+      keys.forEach(key => localStorage.removeItem(key));
+      return keys.length;
     },
 
     async hideWindow() {

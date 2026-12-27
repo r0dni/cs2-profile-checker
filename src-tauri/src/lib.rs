@@ -1,5 +1,7 @@
+mod cdp;
 mod commands;
 mod gsi;
+mod notes;
 mod overlay;
 mod player_info;
 mod util;
@@ -14,6 +16,7 @@ pub struct AppState {
     pub gsi: Arc<gsi::GsiState>,
     pub player_info: Arc<player_info::PlayerInfoService>,
     pub overlay: Arc<overlay::OverlayState>,
+    pub notes: Arc<notes::NotesStore>,
 }
 
 pub fn position_window_on_secondary_monitor(window: &tauri::WebviewWindow) {
@@ -100,9 +103,12 @@ pub fn run() {
     let player_info = Arc::new(player_info::PlayerInfoService::new());
     let gsi_state = Arc::new(gsi::GsiState::new(gsi_token, player_info.clone()));
     let overlay_state = Arc::new(overlay::OverlayState::default());
+    let notes_store = Arc::new(notes::NotesStore::new());
 
     let gsi_for_setup = gsi_state.clone();
     let overlay_for_setup = overlay_state.clone();
+    let notes_for_setup = notes_store.clone();
+    let player_info_for_setup = player_info.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -126,10 +132,16 @@ pub fn run() {
             gsi: gsi_state,
             player_info,
             overlay: overlay_state,
+            notes: notes_store,
         })
         .setup(move |app| {
             gsi::spawn_server(gsi_for_setup.clone(), gsi_port);
-            overlay::start_monitor(app.handle().clone(), overlay_for_setup.clone());
+            overlay::start_monitor(
+                app.handle().clone(),
+                overlay_for_setup.clone(),
+                notes_for_setup.clone(),
+                player_info_for_setup.clone(),
+            );
 
             let toggle_item =
                 MenuItem::with_id(app, "toggle", "Показать / скрыть", true, None::<&str>)?;
@@ -205,6 +217,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::notes_get_all,
+            commands::notes_set,
+            commands::notes_remove,
+            commands::notes_set_many,
             commands::get_player_info,
             commands::resolve_steam_id,
             commands::get_steam_nickname,
