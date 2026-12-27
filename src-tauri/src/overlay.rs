@@ -111,6 +111,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       host = document.createElement('div');
       host.id = ROOT_ID;
       host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;';
+      document.body.appendChild(host);
       const shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `<style>
         :host { all: initial; }
@@ -389,8 +390,21 @@ pub fn start_monitor(
                             if has_error {
                                 let err_text = responses
                                     .iter()
-                                    .filter_map(|r| r.get("error"))
-                                    .map(|e| e.to_string())
+                                    .filter_map(|r| {
+                                        if let Some(error) = r.get("error") {
+                                            return Some(error.to_string());
+                                        }
+                                        r.get("result")
+                                            .and_then(|v| v.get("exceptionDetails"))
+                                            .map(|details| {
+                                                details
+                                                    .get("exception")
+                                                    .and_then(|e| e.get("description"))
+                                                    .and_then(|d| d.as_str())
+                                                    .map(|s| s.to_string())
+                                                    .unwrap_or_else(|| details.to_string())
+                                            })
+                                    })
                                     .collect::<Vec<_>>()
                                     .join("; ");
                                 if inject_errors.get(tid) != Some(&err_text) {
