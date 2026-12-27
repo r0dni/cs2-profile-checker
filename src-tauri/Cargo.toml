@@ -1,0 +1,32 @@
+[package]
+name = "cs2-profile-checker"
+version = "1.5.0"
+description = "CS2 Profile Checker desktop app (GSI server + Steam overlay profile detector)"
+authors = ["Rodni"]
+license = "MIT"
+repository = "https://github.com/r0dni/cs2-profile-checker"
+edition = "2021"
+
+[lib]
+name = "cs2_profile_checker_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs"] }
+axum = "0.8"
+reqwest = { version = "0.12", features = ["json"] }
+sha2 = "0.10"
+rfd = "0.15"
+open = "5"
+tokio-tungstenite = "0.30"
+futures-util = "0.3"

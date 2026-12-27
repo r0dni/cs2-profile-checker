@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CS2 Profile Checker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="app-header">
+      <div class="header-title-wrapper">
+        <img src="icons/icon48.png" class="header-logo" alt="Logo">
+        <h1 data-i18n="appTitle">CS2 Profile Checker</h1>
+      </div>
+      <div class="header-actions">
+        <button id="aboutBtn" class="icon-btn" title="О программе / Contact">ℹ️</button>
+        <button id="detachBtn" class="icon-btn" title="Открыть в отдельном окне">↗️</button>
+        <button id="settingsBtn" class="icon-btn" title="Настройки">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Tab Switcher -->
+    <div class="tab-switcher">
+      <button id="profileTabBtn" class="tab-btn active" data-i18n="tabProfile">Профиль</button>
+      <button id="liveTabBtn" class="tab-btn" data-i18n="tabLive">🎮 Live Матч</button>
+    </div>
+
+    <main>
+      <!-- Profile Screen -->
+      <div id="profileScreen" class="screen">
+        <div class="input-group">
+          <label for="profileInput" data-i18n="profileLabel">Steam ID / Profile URL</label>
+          <div class="input-row">
+            <input type="text" id="profileInput" placeholder="Paste Steam profile URL or ID...">
+            <div class="input-actions">
+              <button id="clearInputBtn" class="icon-btn" title="Очистить поле">✕</button>
+              <button id="pasteClipboardBtn" class="icon-btn" title="Вставить из буфера обмена">📋</button>
+              <button id="tabUrlBtn" class="icon-btn" title="Взять URL из вкладки">🌐</button>
+            </div>
+          </div>
+          <div id="errorMsg" class="error-msg hidden" data-i18n="errorMsg">Please enter a valid Steam ID or URL.</div>
+        </div>
+
+        <div class="section-title" data-i18n="trackersTitle">Trackers</div>
+        <div class="button-group trackers-grid">
+          <button id="steamProfileBtn" class="tracker-btn steam">
+            <img src="https://www.google.com/s2/favicons?domain=steamcommunity.com" class="tracker-icon" alt=""> Steam
+          </button>
+          <button id="cstrackerBtn" class="tracker-btn cstracker">
+            <img src="https://www.google.com/s2/favicons?domain=cstracker.gg" class="tracker-icon" alt=""> CSTracker
+          </button>
+          <button id="cs2trackerBtn" class="tracker-btn cs2tracker">
+            <img src="https://www.google.com/s2/favicons?domain=cs2tracker.gg" class="tracker-icon" alt=""> CS2Tracker
+          </button>
+          <button id="faceitFinderBtn" class="tracker-btn faceit">
+            <img src="https://www.google.com/s2/favicons?domain=faceitfinder.com" class="tracker-icon" alt=""> Faceit
+          </button>
+          <button id="csstatsBtn" class="tracker-btn csstats">
+            <img src="https://www.google.com/s2/favicons?domain=csstats.gg" class="tracker-icon" alt=""> CSStats
+          </button>
+        </div>
+
+        <!-- Player Info Badges (VAC, age, CS2 hours) — populated by popup.js -->
+        <div id="profilePiBadges" class="pi-badges-row" style="margin-top:6px;"></div>
+
+        <div class="data-actions-row" style="margin-top:6px;">
+          <button id="recentSteamBtn" type="button" class="data-btn" data-i18n="recentBtn">👥 Недавние</button>
+        </div>
+
+        <div class="section-title" data-i18n="noteTitle">Player Note</div>
+        <div class="note-container">
+          <div id="tagsContainer" class="tags-container">
+            <!-- Dynamically rendered tags -->
+          </div>
+          <textarea id="playerNote" rows="2" placeholder="Заметка по игроку (подозрение в софте, твинк...)"></textarea>
+          <div class="note-footer">
+            <span id="noteStatus" class="note-status"></span>
+            <button id="deleteNoteBtn" class="delete-btn" data-i18n="deleteNoteBtn">Удалить заметку</button>
+          </div>
+        </div>
+
+        <div class="data-actions-row">
+          <button id="exportBtn" class="data-btn" data-i18n="exportBtn">📥 Экспорт</button>
+          <button id="importBtn" class="data-btn" data-i18n="importBtn">📤 Импорт</button>
+          <button id="viewAllNotesBtn" class="data-btn" data-i18n="viewAllNotesBtn">📋 Все заметки</button>
+          <input type="file" id="importFileInput" accept=".json" style="display: none;">
+        </div>
+      </div>
+
+      <!-- Live Match Screen -->
+      <div id="liveMatchScreen" class="screen hidden">
+        <div class="gsi-status-bar">
+          <span id="gsiIndicator" class="gsi-dot disconnected"></span>
+          <span id="gsiStatusText" data-i18n="gsiWaiting">Ожидание подключения к GSI...</span>
+        </div>
+        <div id="debugInfo" style="font-size: 11px; color: #888; margin-top: 5px;"></div>
+
+        <!-- GSI Helper Guide Card -->
+        <div id="gsiHelperCard" class="gsi-helper-card hidden">
+          <div class="gsi-helper-header">
+            <span class="gsi-helper-icon">⚠️</span>
+            <span class="gsi-helper-title" data-i18n="gsiHelperTitle">GSI сервер не запущен</span>
+          </div>
+          <div class="gsi-helper-desc" data-i18n="gsiHelperDesc">Для работы Live-матча запустите локальный сервер и настройте конфиг игры:</div>
+          <div class="gsi-helper-actions">
+            <button id="gsiCopyCmdBtn" type="button" class="gsi-helper-btn primary" data-i18n="gsiCopyCmdBtn">📋 Скопировать команду запуска</button>
+            <button id="gsiDownloadCfgBtn" type="button" class="gsi-helper-btn secondary" data-i18n="gsiDownloadCfgBtn">📥 Скачать конфиг CS2</button>
+          </div>
+          <div class="gsi-helper-path">
+            <span class="path-label" data-i18n="gsiInstallPathLabel">Путь установки:</span>
+            <code class="path-code">...\game\csgo\cfg\</code>
+          </div>
+        </div>
+        
+        <div id="matchInfoCard" class="match-info-card hidden">
+          <div class="match-info-row">
+            <span id="matchMap">Карта: -</span>
+            <span id="matchScore">Счет: 0 : 0</span>
+          </div>
+        </div>
+
+        <div class="live-teams-container">
+          <div class="live-team-column">
+            <div class="live-team-header" data-i18n="teamT">Команда T</div>
+            <div id="teamTList" class="live-players-list"></div>
+          </div>
+          <div class="live-team-column">
+            <div class="live-team-header" data-i18n="teamCT">Команда CT</div>
+            <div id="teamCTList" class="live-players-list"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="settingsTitle">Настройки</h2>
+        <button id="closeSettingsBtn" class="close-btn">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-item">
+          <label for="langSelect" data-i18n="langLabel">Язык / Language</label>
+          <select id="langSelect">
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+
+        <div class="setting-item checkbox-item">
+          <label>
+            <input type="checkbox" id="autoPasteCheckbox">
+            <span data-i18n="autoPasteLabel">Авто-вставка из буфера при открытии</span>
+          </label>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="autoOpenTitle">Авто-открытие трекеров при вводе ID</label>
+          <div class="checkbox-group">
+            <label><input type="checkbox" id="autoOpenCstracker"> CSTracker</label>
+            <label><input type="checkbox" id="autoOpenCs2tracker"> CS2Tracker</label>
+            <label><input type="checkbox" id="autoOpenFaceit"> Faceit Finder</label>
+            <label><input type="checkbox" id="autoOpenCsstats"> CSStats</label>
+          </div>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="apiKeysTitle">API-ключи (опционально)</label>
+          <div class="api-key-group">
+            <label class="api-key-label" for="faceitApiKeyInput">FACEIT Data API Key</label>
+            <div class="input-password-row">
+              <input type="password" id="faceitApiKeyInput" placeholder="Bearer API Key..." autocomplete="off">
+              <button type="button" id="toggleFaceitKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <label class="api-key-label" for="steamApiKeyInput">Steam Web API Key</label>
+            <div class="input-password-row">
+              <input type="password" id="steamApiKeyInput" placeholder="Steam Web API Key..." autocomplete="off">
+              <button type="button" id="toggleSteamKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <div id="apiKeysStatus" class="api-keys-status"></div>
+          </div>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="tagsManagerLabel">Конструктор тегов</label>
+          <div id="customTagsList" class="custom-tags-list">
+            <!-- Active tags with delete buttons -->
+          </div>
+          <div class="add-tag-form">
+            <input type="text" id="newTagName" placeholder="Имя тега...">
+            <select id="newTagColor">
+              <option value="danger">Red (Danger)</option>
+              <option value="warning">Yellow (Warning)</option>
+              <option value="success">Green (Success)</option>
+              <option value="info">Blue (Info)</option>
+            </select>
+            <button id="addTagBtn" class="data-btn" data-i18n="addTagBtn">Добавить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for viewing all notes -->
+  <div id="allNotesModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="allNotesTitle">Сохраненные заметки</h2>
+        <button id="closeModalBtn" class="close-btn">✕</button>
+      </div>
+      <div class="modal-search">
+        <input type="text" id="modalSearchInput" placeholder="Поиск по SteamID или заметке...">
+      </div>
+      <div id="notesListContainer" class="notes-list">
+        <!-- Notes dynamically populated here -->
+      </div>
+    </div>
+  </div>
+
+  <script src="bridge.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

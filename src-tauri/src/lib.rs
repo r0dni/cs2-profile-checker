@@ -1,0 +1,225 @@
+mod commands;
+mod gsi;
+mod overlay;
+mod player_info;
+mod util;
+
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+pub struct AppState {
+    pub gsi: Arc<gsi::GsiState>,
+    pub player_info: Arc<player_info::PlayerInfoService>,
+    pub overlay: Arc<overlay::OverlayState>,
+}
+
+pub fn position_window_on_secondary_monitor(window: &tauri::WebviewWindow) {
+    let monitors = match window.available_monitors() {
+        Ok(list) if !list.is_empty() => list,
+        _ => return,
+    };
+    let primary = match window.primary_monitor() {
+        Ok(Some(primary)) => primary,
+        _ => return,
+    };
+    let primary_pos = *primary.position();
+    let monitor = match monitors.iter().find(|m| *m.position() != primary_pos) {
+        Some(monitor) => monitor,
+        None => return,
+    };
+
+    let monitor_pos = *monitor.position();
+    let monitor_size = *monitor.size();
+    let outer = window
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(460, 760));
+    let width = outer.width as i32;
+    let height = outer.height as i32;
+    let x = monitor_pos.x + ((monitor_size.width as i32 - width) / 2).max(0);
+    let y = monitor_pos.y + ((monitor_size.height as i32 - height) / 2).max(0);
+    let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+    util::app_log(format!(
+        "Main window placed on secondary monitor at ({x}, {y})"
+    ));
+}
+
+pub fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = window.set_always_on_top(true);
+    }
+}
+
+/// Shows the window on the secondary monitor without activating it, so the
+/// in-game Steam overlay keeps keyboard/mouse focus while the tracker opens.
+pub fn show_main_window_without_focus(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        position_window_on_secondary_monitor(&window);
+        let _ = window.set_focusable(false);
+        let _ = window.show();
+        let _ = window.set_focusable(true);
+        let _ = window.set_always_on_top(true);
+    }
+}
+
+pub fn hide_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
+pub fn toggle_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+        } else {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            let _ = window.set_always_on_top(true);
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let gsi_port: u16 = std::env::var("GSI_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3000);
+    let gsi_token = std::env::var("GSI_AUTH_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "CS2_CHECKER_TOKEN".to_string());
+
+    let player_info = Arc::new(player_info::PlayerInfoService::new());
+    let gsi_state = Arc::new(gsi::GsiState::new(gsi_token, player_info.clone()));
+    let overlay_state = Arc::new(overlay::OverlayState::default());
+
+    let gsi_for_setup = gsi_state.clone();
+    let overlay_for_setup = overlay_state.clone();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if matches!(event.state(), ShortcutState::Pressed) {
+                        toggle_main_window(app);
+                    }
+                })
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(AppState {
+            gsi: gsi_state,
+            player_info,
+            overlay: overlay_state,
+        })
+        .setup(move |app| {
+            gsi::spawn_server(gsi_for_setup.clone(), gsi_port);
+            overlay::start_monitor(app.handle().clone(), overlay_for_setup.clone());
+
+            let toggle_item =
+                MenuItem::with_id(app, "toggle", "Показать / скрыть", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .tooltip("CS2 Profile Checker")
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "toggle" => toggle_main_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_main_window(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            tray_builder.build(app)?;
+
+            let mut registered_hotkey = None;
+            for candidate in ["Ctrl+Shift+F8", "Ctrl+Alt+F8", "F9"] {
+                match app.global_shortcut().register(candidate) {
+                    Ok(()) => {
+                        registered_hotkey = Some(candidate);
+                        break;
+                    }
+                    Err(err) => util::app_log(format!("Hotkey {candidate} not registered: {err}")),
+                }
+            }
+            match registered_hotkey {
+                Some(shortcut) => util::app_log(format!("Global hotkey registered: {shortcut}")),
+                None => util::app_log("No global hotkey could be registered"),
+            }
+
+            #[cfg(not(debug_assertions))]
+            {
+                let skip_autostart = std::env::args().any(|arg| arg == "--no-autostart");
+                if !skip_autostart {
+                    use tauri_plugin_autostart::ManagerExt;
+                    if let Err(err) = app.autolaunch().enable() {
+                        util::app_log(format!("autostart enable failed: {err}"));
+                    }
+                }
+            }
+
+            let started_hidden = std::env::args().any(|arg| arg == "--hidden");
+            if !started_hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    position_window_on_secondary_monitor(&window);
+                }
+                show_main_window(app.handle());
+            } else if let Some(window) = app.get_webview_window("main") {
+                position_window_on_secondary_monitor(&window);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_status,
+            commands::get_player_info,
+            commands::resolve_steam_id,
+            commands::get_steam_nickname,
+            commands::open_tracker,
+            commands::open_external,
+            commands::read_clipboard,
+            commands::write_clipboard,
+            commands::get_overlay_profile,
+            commands::show_window,
+            commands::hide_window,
+            commands::toggle_window,
+            commands::save_text_file,
+            commands::load_text_file,
+            commands::save_gsi_config,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

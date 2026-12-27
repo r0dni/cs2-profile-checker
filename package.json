@@ -1,13 +1,18 @@
 {
   "name": "cs2-profile-checker",
-  "version": "1.3.0",
-  "description": "[Читать на русском языке](#russian) | [Read in English](#english)",
+  "version": "1.5.0",
+  "description": "CS2 Profile Checker desktop app (Tauri + Rust GSI server) and legacy Chrome extension",
   "main": "popup.js",
   "scripts": {
     "test": "node tests/server_test.js",
     "start": "node gsi/server.js",
     "check:server": "node --check gsi/server.js",
-    "check:popup": "node --check popup.js"
+    "check:popup": "node --check popup.js",
+    "check:ui": "node --check ui/app.js && node --check ui/bridge.js",
+    "app:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "app:build": "tauri build --debug --no-bundle",
+    "app:release": "tauri build",
+    "app:icons": "tauri icon icons/icon_main.png"
   },
   "repository": {
     "type": "git",
@@ -23,5 +28,8 @@
   "homepage": "https://github.com/r0dni/cs2-profile-checker#readme",
   "dependencies": {
     "jimp": "^1.6.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

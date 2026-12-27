@@ -1,98 +1,97 @@
 <a name="russian"></a>
-# CS2 Profile Checker (Chrome Extension + GSI Server)
+# CS2 Profile Checker (десктоп-приложение)
 
-Утилита для Counter-Strike 2, состоящая из расширения для Google Chrome и локального Node.js GSI (Game State Integration) сервера, предназначенная для быстрого просмотра профилей игроков, управления заметками, тегами и отслеживания динамической статистики Live-матча в реальном времени.
+Утилита для Counter-Strike 2: локальный GSI-сервер, карточка игрока, заметки и теги, бейджи и быстрые трекеры. Работает в фоне (иконка в трее), окно всегда поверх игры и автоматически показывает карточку игрока, когда в оверлее Steam открывается его профиль.
 
----
+> Старое Chrome-расширение и Node-сервер остались в репозитории как legacy-вариант (`popup.*`, `manifest.json`, `gsi/server.js`). Основной вариант теперь — десктоп-приложение на Tauri + Rust.
 
-## 🌟 Возможности / Features
+## Возможности
 
-- **Live-статистика матча**: Отображение информации о картах, счете, командах T/CT и ростерах игроков. CS2 отдаёт `allplayers` только в режиме наблюдателя/GOTV; в обычной игре показываются свой и наблюдаемый игрок с пометками «Вы» / 👁, устаревшие записи очищаются.
-- **Индивидуальная статистика в реальном времени**: Здоровье (HP), Броня и Шлем (🛡️/🪖), Деньги ($) и K/D/A (Убийства/Смерти/Ассисты).
-- **Быстрые трекеры**: Мгновенный переход к профилям игроков на CSTracker, CS2Tracker, Faceit Finder и CSStats.
-- **Заметки и цветные теги**: Локальное сохранение заметок и быстрых тегов (Софт, Токсик, Твинк) для каждого игрока через `chrome.storage`.
-- **Бейджи профиля**: Приватность, VAC/Game Ban (с днями с момента бана), год аккаунта, часы CS2, FACEIT (LVL / ELO / winrate). Если часы недоступны, показывается «н/д».
-- **API-ключи (опционально)**: в настройках можно указать FACEIT Data API и Steam Web API ключи — тогда бейджи обогащаются данными FACEIT, Steam-банами и часами CS2 (`IPlayerService/GetOwnedGames`).
-- **Отсоединяемое окно**: Кнопка быстрого вывода интерфейса расширения в отдельное плавающее окно (Pop-up window).
-- **Поддержка режимов**: Совместимость с Matchmaking, Premier, Casual, Deathmatch и Wingman.
+- **Автоперехват профиля из оверлея Steam**: открыл в игре `Tab` → навёл на игрока → иконка «Профиль» → Steam открыл профиль в оверлее → приложение само подставляет игрока и открывается поверх игры.
+- **Второй монитор**: если в системе есть второй монитор, окно размещается по центру второго монитора (в том числе при автопоказе из оверлея) и показывается без перехвата фокуса у игры.
+- **Авто-открытие CS2Tracker**: при открытии профиля в оверлее Steam страница CS2Tracker автоматически открывается соседней вкладкой в том же окне браузера оверлея (существующая вкладка CS2Tracker переиспользуется и переводится на нового игрока, без новых окон).
+- **Live-матч**: CS2 отправляет GSI на `127.0.0.1:3000`; показываются карта, счёт, команды и ростер (в обычной игре — свой и наблюдаемый игрок).
+- **Заметки и теги**: сохраняются локально; экспорт/импорт JSON (перенос заметок из старого расширения).
+- **Бейджи**: приватность, VAC/Game Ban, год аккаунта, часы CS2, FACEIT (если заданы API-ключи).
+- **Трекеры**: Steam, CSTracker, CS2Tracker, Faceit Finder, CSStats. Страницы открываются в браузере оверлея Steam через CEF/CDP; если окно оверлея недоступно — откат в `steam://openurl/` и обычный браузер.
+- **Удобство**: окно всегда поверх игры, глобальная горячая клавиша `Ctrl+Shift+F8` (показать/скрыть), закрытие окна прячет его в трей, автозапуск в release-сборке.
 
----
+## Требования
 
-## 📦 Установка и запуск / Installation
+- Windows 10/11 x64, WebView2 Runtime (в Windows 11 уже установлен).
+- Steam с включённым оверлеем и CS2.
+- **Для автоопределения профиля в оверлее** в папке Steam (`C:\Program Files (x86)\Steam\`) должен лежать пустой файл `.cef-enable-remote-debugging`, после чего Steam нужно перезапустить. Без этого файла приложение всё равно работает (ввод SteamID/ссылки, ростер, заметки), но автоматический перехват профиля отключён.
+- Конфиг GSI `gsi/gamestate_integration_cs2checker.cfg` скопировать в `...\Counter-Strike Global Offensive\game\csgo\cfg\` (кнопка скачивания конфига есть в интерфейсе). Node-сервер запускать не нужно: приложение поднимает GSI-сервер само. Если порт 3000 занят старым сервером, его нужно остановить.
 
-1. **Клонируйте или скачайте репозиторий**:
-   ```bash
-   git clone https://github.com/r0dni/cs2-profile-checker.git
-   ```
-
-2. **Установите расширение в Google Chrome**:
-   - Откройте браузер и перейдите по адресу: `chrome://extensions/`.
-   - Включите **Режим разработчика** (Developer mode) в правом верхнем углу.
-   - Нажмите **Загрузить распакованное расширение** (Load unpacked) и выберите папку проекта `cs2-profile-checker`.
-
-3. **Настройте Game State Integration (GSI) для CS2**:
-   - Скопируйте файл `gsi/gamestate_integration_cs2checker.cfg` в директорию конфигурации CS2:
-     `\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\` (или в ваш путь установки CS2).
-   - Конфиг содержит `auth.token` (`CS2_CHECKER_TOKEN`); сервер принимает пакеты только с этим токеном. Если вы скачиваете конфиг из расширения (кнопка «Скачать конфиг CS2») — он совместим с сервером по умолчанию.
-
-4. **Запустите локальный GSI сервер**:
-   - Убедитесь, что у вас установлен [Node.js](https://nodejs.org/).
-   - В терминале перейдите в папку проекта и запустите сервер:
-     ```bash
-     node gsi/server.js
-     ```
-   - Либо запустите сервер в скрытом фоновом режиме (без отдельного окна консоли Windows):
-     - Дважды кликните по файлу `gsi/start_gsi_hidden.vbs` (или запустите `wscript gsi/start_gsi_hidden.vbs`).
-    - Сервер запустится на `http://127.0.0.1:3000`. Порт можно сменить переменной окружения `GSI_PORT` (например, `GSI_PORT=3100 node gsi/server.js`), но тогда надо обновить и `uri` в `cfg`, и `host_permissions` в `manifest.json`, и константу `GSI_PORT` в `popup.js`.
-    - Пакеты GSI проверяются по `auth.token` из конфига (`CS2_CHECKER_TOKEN`); переопределить токен можно переменной окружения `GSI_AUTH_TOKEN`.
-
-## Тесты
+## Сборка и запуск
 
 ```bash
-node tests/server_test.js   # интеграционный тест GSI-сервера (запускает сервер на временном порту)
-# или npm test
+npm install
+npm run app:check      # cargo check Rust-бэкенда
+npm run app:build      # debug-сборка без установщика
+npm run app:release    # release-сборка + установщик (NSIS/MSI)
 ```
+
+- Debug exe: `src-tauri/target/debug/cs2-profile-checker.exe`
+- Release exe: `src-tauri/target/release/cs2-profile-checker.exe`
+- Установщик: `src-tauri/target/release/bundle/`
+
+Для сборки нужны Rust (stable) и Visual Studio Build Tools (C++). Запущенный exe перед пересборкой нужно закрыть.
+
+Флаги запуска: `--hidden` — старт без показа окна (используется автозапуском), `--no-autostart` — не регистрировать автозапуск (удобно для тестового запуска).
+
+## Где хранятся данные
+
+- Заметки, настройки и API-ключи — локально в хранилище WebView2 (localStorage). Экспорт/импорт — кнопками в интерфейсе.
+- Перенос из старого расширения: «Экспорт» в расширении → «Импорт» в десктоп-приложении.
+- Журнал приложения: `%LOCALAPPDATA%\cs2-profile-checker\app.log`.
+
+## Структура
+
+- `ui/` — интерфейс: `index.html`, `bridge.js` (мост к Tauri), `app.js`, `styles.css`, `icons/`.
+- `src-tauri/` — Rust-бэкенд: `src/gsi.rs` (GSI-сервер), `src/player_info.rs` (Steam/FACEIT/кэш), `src/overlay.rs` (мониторинг профиля в оверлее через CEF/CDP), `src/commands.rs`, `src/lib.rs`.
+- `gsi/` — GSI-конфиг и legacy Node-сервер; `popup.*`, `manifest.json` — legacy Chrome-расширение.
+- `tests/` — автотесты legacy Node-сервера (`node tests/server_test.js`).
 
 ---
 
 <a name="english"></a>
-# CS2 Profile Checker (Chrome Extension + GSI Server)
+# CS2 Profile Checker (desktop app)
 
-A utility for Counter-Strike 2 combining a Google Chrome extension and a local Node.js GSI (Game State Integration) server designed for quick player profile checks, notes/tags management, and real-time dynamic Live match statistics tracking.
+A Counter-Strike 2 companion: local GSI server, player card, notes/tags, profile badges and quick trackers. It runs in the tray, stays on top of the game and automatically opens the player card when a Steam profile page is opened in the Steam overlay.
 
----
+The old Chrome extension and Node server remain as a legacy option (`popup.*`, `manifest.json`, `gsi/server.js`).
 
-## 🚀 Key Features
+## Highlights
 
-- **Live Match Statistics**: Real-time display of map info, match score, T/CT teams, and player rosters. CS2 only sends `allplayers` in spectator/GOTV mode; during normal play the current own/observed player is shown with "Вы" / 👁 markers and stale entries are pruned.
-- **Real-time Player Stats**: Health (HP), Armor/Helmet (🛡️/🪖), Money ($), and K/D/A.
-- **Instant Trackers**: Quick links to CSTracker, CS2Tracker, Faceit Finder, and CSStats.
-- **Notes & Colored Tags**: Local persistence of custom notes and quick tags per player via `chrome.storage`.
-- **Profile badges**: Privacy state, VAC/Game Ban (with days since last ban), account year, CS2 hours, FACEIT (LVL / ELO / winrate). Unavailable hours are shown as "н/д".
-- **Optional API keys**: Enter FACEIT Data API and Steam Web API keys in Settings to enrich badges with FACEIT data, Steam bans, and CS2 hours (`IPlayerService/GetOwnedGames`).
-- **Detachable Window**: Button to pop out the extension interface into a standalone window.
-- **Mode Support**: Fully compatible with Matchmaking, Premier, Casual, Deathmatch, and Wingman.
+- **Steam overlay auto-detection**: press `Tab` in game → hover a player → click the profile icon → the app picks up the Steam profile URL from the overlay and opens the player card on top of the game.
+- **Second monitor**: when a second monitor is present, the window is centered on it (including when auto-shown from the overlay) without stealing focus from the game.
+- **CS2Tracker auto-open**: opening a profile in the Steam overlay automatically opens CS2Tracker as a neighboring tab in the same overlay browser window, reusing the existing CS2Tracker tab when present (no new windows).
+- **Live match** via CS2 GSI (`127.0.0.1:3000`), powered by the built-in Rust server.
+- **Notes, tags, nickname history**, JSON export/import (migrate notes from the old extension).
+- **Badges**: privacy, VAC/Game Ban, account year, CS2 hours, FACEIT (with optional API keys).
+- **Trackers** open in the Steam overlay browser via CEF/CDP (fallback: `steam://openurl/`, then default browser).
+- Tray icon, global hotkey `Ctrl+Shift+F8`, always-on-top window, autostart in release builds.
 
----
+## Requirements
 
-## 🧪 Tests
+- Windows 10/11 x64 with WebView2 Runtime, Steam overlay enabled, CS2.
+- For overlay auto-detection, create an empty file `.cef-enable-remote-debugging` in the Steam folder (e.g. `C:\Program Files (x86)\Steam\`) and restart Steam.
+- Copy `gsi/gamestate_integration_cs2checker.cfg` into `...\Counter-Strike Global Offensive\game\csgo\cfg\`. Do not run `gsi/server.js` at the same time — the desktop app starts its own server on port 3000.
+
+## Build & run
 
 ```bash
-node tests/server_test.js   # integration test of the local GSI server (spawns it on a temporary port)
-# or npm test
+npm install
+npm run app:check      # cargo check
+npm run app:build      # debug build (no installer)
+npm run app:release    # release build + installer
 ```
 
-- The GSI config carries `auth.token` (`CS2_CHECKER_TOKEN`); the server validates it and only accepts matching packets. Override with the `GSI_AUTH_TOKEN` env variable if needed.
-- Server port can be overridden with `GSI_PORT` (then update `cfg`, `manifest.json` host_permissions and the `GSI_PORT` constant in `popup.js`).
+Release exe: `src-tauri/target/release/cs2-profile-checker.exe`; installer: `src-tauri/target/release/bundle/`.
+
+Launch flags: `--hidden` (start in tray), `--no-autostart` (skip registering autostart, for tests).
 
 ---
 
-## 👨‍💻 Developer
-
-**Rodni** (`@r0dni`)
-
----
-
-## 📄 License
-
-MIT
+**Developer:** Rodni (`@r0dni`) · **License:** MIT

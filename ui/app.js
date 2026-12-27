@@ -1,0 +1,1577 @@
+
+  // Single place for the local GSI server address (keep in sync with gsi/server.js, cfg and manifest).
+  const GSI_PORT = 3000;
+  const GSI_BASE_URL = `http://127.0.0.1:${GSI_PORT}`;
+
+  /**
+   * Fetch /player-info from local GSI server and render info badges into container.
+   * Returns the parsed data object or null if unavailable.
+   * Silent on failure (server may be offline).
+   */
+  async function fetchPlayerInfoBadges(steamId, badgesContainer) {
+    if (!steamId || !/^\d{17}$/.test(steamId)) return null;
+    try {
+      // Get stored API keys to forward to the backend
+      const keys = await new Promise(resolve => {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], resolve);
+        } else {
+          resolve({
+            faceitApiKey: localStorage.getItem('faceitApiKey') || '',
+            steamApiKey: localStorage.getItem('steamApiKey') || ''
+          });
+        }
+      });
+
+      const info = await window.CS2.getPlayerInfo(
+        steamId,
+        (keys.faceitApiKey || '').trim(),
+        (keys.steamApiKey || '').trim()
+      );
+      if (!info || !info.ok) return null;
+
+      // Render badges into supplied container
+      if (badgesContainer) {
+        badgesContainer.innerHTML = '';
+
+        // Privacy badge
+        if (info.privacyState && info.privacyState !== 'public') {
+          const b = document.createElement('span');
+          b.className = 'pi-badge pi-badge--muted';
+          b.textContent = '🔒 Профиль скрыт';
+          badgesContainer.appendChild(b);
+        }
+
+        // VAC / Game Ban badge
+        const vacBadge = document.createElement('span');
+        const hasBan = info.vacBanned === 1 || (info.steamBans && (info.steamBans.vacBanned || info.steamBans.numberOfVACBans > 0 || info.steamBans.numberOfGameBans > 0));
+        if (hasBan) {
+          vacBadge.className = 'pi-badge pi-badge--danger';
+          if (info.steamBans && info.steamBans.daysSinceLastBan > 0) {
+            vacBadge.textContent = `🚫 BAN (${info.steamBans.daysSinceLastBan} дн. назад)`;
+          } else {
+            vacBadge.textContent = '🚫 VAC BAN';
+          }
+        } else {
+          vacBadge.className = 'pi-badge pi-badge--success';
+          vacBadge.textContent = '✅ VAC: Чисто';
+        }
+        badgesContainer.appendChild(vacBadge);
+
+        // Account age badge
+        if (info.memberSince) {
+          const yearMatch = String(info.memberSince).match(/\d{4}/);
+          const yearStr = yearMatch ? yearMatch[0] : info.memberSince;
+          const b = document.createElement('span');
+          b.className = 'pi-badge pi-badge--info';
+          b.textContent = `📅 Акк: ${yearStr}`;
+          badgesContainer.appendChild(b);
+        }
+
+        // CS2 hours badge
+        const hoursB = document.createElement('span');
+        hoursB.className = 'pi-badge pi-badge--info';
+        if (info.cs2Hours !== null && info.cs2Hours !== undefined) {
+          hoursB.textContent = `🎮 ${info.cs2Hours} ч.`;
+        } else if (info.privacyState !== 'public') {
+          hoursB.textContent = '🎮 Часы скрыты';
+        } else {
+          hoursB.textContent = '🎮 CS2: н/д';
+        }
+        badgesContainer.appendChild(hoursB);
+
+        // FACEIT badge
+        if (info.faceit && (info.faceit.level || info.faceit.elo)) {
+          const fb = document.createElement('span');
+          const lvl = Number(info.faceit.level) || 0;
+          if (lvl >= 8) {
+            fb.className = 'pi-badge pi-badge--faceit-high';
+          } else if (lvl >= 4) {
+            fb.className = 'pi-badge pi-badge--faceit-mid';
+          } else {
+            fb.className = 'pi-badge pi-badge--faceit-low';
+          }
+          const eloStr = info.faceit.elo ? ` • ${info.faceit.elo} ELO` : '';
+          const wrStr = info.faceit.winRate ? ` (${info.faceit.winRate}%)` : '';
+          fb.textContent = `FACEIT LVL ${info.faceit.level || '?'}${eloStr}${wrStr}`;
+          badgesContainer.appendChild(fb);
+        }
+      }
+
+      return info;
+    } catch (e) {
+      // Server offline or request aborted — silent
+      return null;
+    }
+  }
+
+  async function fetchSteamNickname(steamId) {
+    if (!/^\d{17}$/.test(steamId)) return '';
+    try {
+      const name = await window.CS2.getSteamNickname(steamId);
+      if (name) return sanitizeNickname(name);
+    } catch (e) {
+      console.error('Error fetching steam nickname:', e);
+    }
+    return '';
+  }
+
+  function sanitizeNickname(name) {
+    if (!name) return 'No Nickname';
+    const trimmed = name.trim();
+    if (!trimmed) return 'Invisible Name';
+    return trimmed;
+  }
+const i18n = {
+  ru: {
+    appTitle: "CS2 Profile Checker",
+    tabProfile: "Профиль",
+    tabLive: "🎮 Live Матч",
+    profileLabel: "Steam ID / Ссылка на профиль",
+    profilePlaceholder: "Введите Steam ID или ссылку...",
+    errorMsg: "Введите корректный Steam ID или URL.",
+    trackersTitle: "Трекеры",
+    noteTitle: "Заметка по игроку",
+    notePlaceholder: "Заметка по игроку (подозрение в софте, твинк...)",
+    deleteNoteBtn: "Удалить заметку",
+    exportBtn: "📥 Экспорт",
+    importBtn: "📤 Импорт",
+    viewAllNotesBtn: "📋 Все заметки",
+    settingsTitle: "Настройки",
+    langLabel: "Язык интерфейса",
+    autoPasteLabel: "Авто-вставка из буфера при открытии",
+    autoOpenTitle: "Авто-открытие трекеров при вводе ID",
+    tagsManagerLabel: "Конструктор быстрых тегов",
+    addTagBtn: "Добавить",
+    tagNamePlaceholder: "Имя тега...",
+    allNotesTitle: "Сохраненные заметки",
+    searchPlaceholder: "Поиск по SteamID или заметке...",
+    clipboardEmpty: "Буфер обмена пуст.",
+    clipboardError: "Не удалось прочитать буфер обмена.",
+    notSteamTab: "В оверлее Steam сейчас нет открытого профиля.",
+    savedStatus: "Сохранено",
+    savingStatus: "Сохранение...",
+    deletedStatus: "Удалено",
+    enterIdStatus: "Введите ID игрока",
+    importedSuccess: "Заметки успешно импортированы!",
+    importError: "Ошибка при чтении JSON файла.",
+    invalidBackup: "Неверный формат файла бэкапа.",
+    noNotesFound: "Заметки не найдены",
+    tagNameRequired: "Введите имя тега.",
+    gsiWaiting: `Ожидание подключения к GSI (порт ${GSI_PORT})...`,
+    gsiConnected: "Подключено к CS2 (GSI Active)",
+    gsiDisconnected: "Отключено от GSI",
+    teamT: "Команда T",
+    teamCT: "Команда CT",
+    noPlayersLive: "Нет данных об игроках",
+    mapLabel: "Карта: ",
+    scoreLabel: "Счет: ",
+    gsiHelperTitle: "GSI сервер не запущен",
+    gsiHelperDesc: "Для работы Live-матча запустите локальный сервер и настройте конфиг игры:",
+    gsiCopyCmdBtn: "📋 Скопировать команду запуска",
+    gsiCopyCmdSuccess: "Скопировано!",
+    gsiDownloadCfgBtn: "📥 Скачать конфиг CS2",
+    gsiInstallPathLabel: "Путь установки:",
+    apiKeysTitle: "API-ключи (опционально)",
+    apiKeySaved: "Сохранено",
+    recentBtn: "👥 Недавние"
+  },
+  en: {
+    appTitle: "CS2 Profile Checker",
+    tabProfile: "Profile",
+    tabLive: "🎮 Live Match",
+    profileLabel: "Steam ID / Profile URL",
+    profilePlaceholder: "Enter Steam profile URL or ID...",
+    errorMsg: "Please enter a valid Steam ID or URL.",
+    trackersTitle: "Trackers",
+    noteTitle: "Player Note",
+    notePlaceholder: "Player note (suspicious, smurf...)",
+    deleteNoteBtn: "Delete Note",
+    exportBtn: "📥 Export",
+    importBtn: "📤 Import",
+    viewAllNotesBtn: "📋 All Notes",
+    settingsTitle: "Settings",
+    langLabel: "Language",
+    autoPasteLabel: "Auto-paste from clipboard on open",
+    autoOpenTitle: "Auto-open trackers on ID input",
+    tagsManagerLabel: "Quick Tags Manager",
+    addTagBtn: "Add",
+    tagNamePlaceholder: "Tag name...",
+    allNotesTitle: "Saved Notes",
+    searchPlaceholder: "Search by SteamID or note...",
+    clipboardEmpty: "Clipboard is empty.",
+    clipboardError: "Failed to read clipboard.",
+    notSteamTab: "No Steam profile is open in the overlay.",
+    savedStatus: "Saved",
+    savingStatus: "Saving...",
+    deletedStatus: "Deleted",
+    enterIdStatus: "Enter player ID",
+    importedSuccess: "Notes successfully imported!",
+    importError: "Error reading JSON file.",
+    invalidBackup: "Invalid backup file format.",
+    noNotesFound: "No notes found",
+    tagNameRequired: "Tag name is required.",
+    gsiWaiting: `Waiting for GSI connection (port ${GSI_PORT})...`,
+    gsiConnected: "Connected to CS2 (GSI Active)",
+    gsiDisconnected: "Disconnected from GSI",
+    teamT: "Team T",
+    teamCT: "Team CT",
+    noPlayersLive: "No players data",
+    mapLabel: "Map: ",
+    scoreLabel: "Score: ",
+    gsiHelperTitle: "GSI Server is offline",
+    gsiHelperDesc: "To use Live Match, start the local server and set up the game config:",
+    gsiCopyCmdBtn: "📋 Copy Launch Command",
+    gsiCopyCmdSuccess: "Copied!",
+    gsiDownloadCfgBtn: "📥 Download CS2 Config",
+    gsiInstallPathLabel: "Install path:",
+    apiKeysTitle: "API Keys (optional)",
+    apiKeySaved: "Saved",
+    recentBtn: "👥 Recent"
+  }
+};
+
+const DEFAULT_TAGS = [
+  { name: "Софт", color: "danger" },
+  { name: "Токсик", color: "danger" },
+  { name: "Твинк", color: "warning" },
+  { name: "Хороший игрок", color: "success" }
+];
+
+const storage = {
+  get(keys, callback) {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
+      chrome.storage.sync.get(keys, (res) => {
+        if (chrome.runtime.lastError) {
+          chrome.storage.local.get(keys, callback);
+        } else {
+          callback(res);
+        }
+      });
+    } else if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(keys, callback);
+    } else {
+      // Fallback for standalone mock/browser testing
+      const result = {};
+      const keyArr = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : (keys === null ? Object.keys(localStorage) : Object.keys(keys || {})));
+      keyArr.forEach(k => {
+        try {
+          const item = localStorage.getItem(k);
+          if (item !== null) result[k] = JSON.parse(item);
+        } catch (e) {
+          result[k] = localStorage.getItem(k);
+        }
+      });
+      if (callback) callback(result);
+    }
+  },
+  set(items, callback) {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
+      chrome.storage.sync.set(items, () => {
+        if (chrome.runtime.lastError) {
+          chrome.storage.local.set(items, callback);
+        } else if (callback) {
+          callback();
+        }
+      });
+    } else if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set(items, callback);
+    } else {
+      if (items) {
+        Object.entries(items).forEach(([k, v]) => {
+          localStorage.setItem(k, JSON.stringify(v));
+        });
+      }
+      if (callback) callback();
+    }
+  },
+  remove(keys, callback) {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
+      chrome.storage.sync.remove(keys, () => {
+        if (chrome.runtime.lastError) {
+          chrome.storage.local.remove(keys, callback);
+        } else if (callback) {
+          callback();
+        }
+      });
+    } else if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.remove(keys, callback);
+    } else {
+      const keyArr = Array.isArray(keys) ? keys : [keys];
+      keyArr.forEach(k => localStorage.removeItem(k));
+      if (callback) callback();
+    }
+  }
+};
+
+async function resolveToSteamID64(input) {
+  if (!input) return null;
+  try {
+    return await window.CS2.resolveSteamId(input);
+  } catch (e) {
+    return null;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  if (window.innerWidth > 420) {
+    document.body.classList.add('detached');
+  }
+  const profileInput = document.getElementById('profileInput');
+  const clearInputBtn = document.getElementById('clearInputBtn');
+  const errorMsg = document.getElementById('errorMsg');
+  const pasteClipboardBtn = document.getElementById('pasteClipboardBtn');
+  const tabUrlBtn = document.getElementById('tabUrlBtn');
+  const cstrackerBtn = document.getElementById('cstrackerBtn');
+  const cs2trackerBtn = document.getElementById('cs2trackerBtn');
+  const faceitFinderBtn = document.getElementById('faceitFinderBtn');
+  const csstatsBtn = document.getElementById('csstatsBtn');
+  const playerNote = document.getElementById('playerNote');
+  const noteStatus = document.getElementById('noteStatus');
+  const deleteNoteBtn = document.getElementById('deleteNoteBtn');
+  const tagsContainer = document.getElementById('tagsContainer');
+  const exportBtn = document.getElementById('exportBtn');
+  const importBtn = document.getElementById('importBtn');
+  const importFileInput = document.getElementById('importFileInput');
+  const viewAllNotesBtn = document.getElementById('viewAllNotesBtn');
+  const allNotesModal = document.getElementById('allNotesModal');
+  const closeModalBtn = document.getElementById('closeModalBtn');
+  const modalSearchInput = document.getElementById('modalSearchInput');
+  const notesListContainer = document.getElementById('notesListContainer');
+
+  // Tabs
+  const profileTabBtn = document.getElementById('profileTabBtn');
+  const liveTabBtn = document.getElementById('liveTabBtn');
+  const profileScreen = document.getElementById('profileScreen');
+  const liveMatchScreen = document.getElementById('liveMatchScreen');
+  const gsiHelperCard = document.getElementById('gsiHelperCard');
+  const gsiCopyCmdBtn = document.getElementById('gsiCopyCmdBtn');
+  const gsiDownloadCfgBtn = document.getElementById('gsiDownloadCfgBtn');
+
+  // GSI Helper Actions
+  if (gsiCopyCmdBtn) {
+    let copyTimer = null;
+    gsiCopyCmdBtn.addEventListener('click', async () => {
+      const cmd = 'node C:\\Users\\Tomahawk\\cs2-profile-checker\\gsi\\server.js';
+      const dict = i18n[currentLang] || i18n.ru;
+      try {
+        await window.CS2.writeClipboard(cmd);
+        gsiCopyCmdBtn.textContent = dict.gsiCopyCmdSuccess || 'Скопировано!';
+        if (copyTimer) clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          gsiCopyCmdBtn.textContent = dict.gsiCopyCmdBtn || '📋 Скопировать команду запуска';
+        }, 2000);
+      } catch (err) {
+        console.error('Failed to copy launch command:', err);
+      }
+    });
+  }
+
+  if (gsiDownloadCfgBtn) {
+    gsiDownloadCfgBtn.addEventListener('click', async () => {
+      const cfgContent = '"CS2 Profile Checker GSI"\n' +
+        '{\n' +
+        '  "uri"                  "' + GSI_BASE_URL + '"\n' +
+        '  "timeout"              "5.0"\n' +
+        '  "buffer"               "0.2"\n' +
+        '  "throttle"             "0.5"\n' +
+        '  "heartbeat"            "10.0"\n' +
+        '  "auth"\n' +
+        '  {\n' +
+        '    "token"              "CS2_CHECKER_TOKEN"\n' +
+        '  }\n' +
+        '  "data"\n' +
+        '  {\n' +
+        '    "provider"           "1"\n' +
+        '    "map"                "1"\n' +
+        '    "round"              "1"\n' +
+        '    "player"             "1"\n' +
+        '    "player_id"          "1"\n' +
+        '    "player_state"       "1"\n' +
+        '    "player_weapons"     "1"\n' +
+        '    "player_match_stats" "1"\n' +
+        '    "allplayers_id"      "1"\n' +
+        '    "allplayers_state"   "1"\n' +
+        '    "allplayers_weapons" "1"\n' +
+        '    "allplayers_match_stats" "1"\n' +
+        '  }\n' +
+        '}\n';
+      await window.CS2.saveGsiConfig(cfgContent);
+    });
+  }
+
+  // Live match elements
+  const gsiIndicator = document.getElementById('gsiIndicator');
+  const gsiStatusText = document.getElementById('gsiStatusText');
+  const debugInfo = document.getElementById('debugInfo');
+  const matchInfoCard = document.getElementById('matchInfoCard');
+  const matchMap = document.getElementById('matchMap');
+  const matchScore = document.getElementById('matchScore');
+  const teamTList = document.getElementById('teamTList');
+  const teamCTList = document.getElementById('teamCTList');
+
+  // Settings elements
+  const detachBtn = document.getElementById('detachBtn');
+  if (detachBtn) {
+    if (window.CS2 && window.CS2.isTauri) {
+      detachBtn.title = 'Свернуть в трей (Ctrl+Shift+F8 — показать/скрыть)';
+      detachBtn.textContent = '–';
+      detachBtn.addEventListener('click', () => {
+        window.CS2.hideWindow();
+      });
+    } else {
+      detachBtn.addEventListener('click', () => {
+        if (typeof chrome !== 'undefined' && chrome.windows) {
+          chrome.windows.create({
+            url: chrome.runtime.getURL('popup.html'),
+            type: 'popup',
+            width: 520, height: 680
+          });
+          window.close();
+        }
+      });
+    }
+  }
+  const settingsBtn = document.getElementById('settingsBtn');
+  const settingsModal = document.getElementById('settingsModal');
+  const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+  const langSelect = document.getElementById('langSelect');
+  const autoPasteCheckbox = document.getElementById('autoPasteCheckbox');
+  
+  const autoOpenCstracker = document.getElementById('autoOpenCstracker');
+  const autoOpenCs2tracker = document.getElementById('autoOpenCs2tracker');
+  const autoOpenFaceit = document.getElementById('autoOpenFaceit');
+  const autoOpenCsstats = document.getElementById('autoOpenCsstats');
+
+  // API Keys inputs
+  const faceitApiKeyInput = document.getElementById('faceitApiKeyInput');
+  const toggleFaceitKeyBtn = document.getElementById('toggleFaceitKeyBtn');
+  const steamApiKeyInput = document.getElementById('steamApiKeyInput');
+  const toggleSteamKeyBtn = document.getElementById('toggleSteamKeyBtn');
+  const apiKeysStatus = document.getElementById('apiKeysStatus');
+
+  const customTagsList = document.getElementById('customTagsList');
+  const newTagName = document.getElementById('newTagName');
+  const newTagColor = document.getElementById('newTagColor');
+  const addTagBtn = document.getElementById('addTagBtn');
+
+  let currentLang = 'ru';
+  let autoPasteEnabled = true;
+  let autoOpenSettings = { cstracker: false, cs2tracker: false, faceit: false, csstats: false };
+  let customTags = [...DEFAULT_TAGS];
+  let debounceTimer = null;
+  let lastAutoOpenedId = null;
+  let lastOverlayTrackerId = null;
+  let gsiPollInterval = null;
+
+  // Tab switching
+  profileTabBtn.addEventListener('click', () => {
+    profileTabBtn.classList.add('active');
+    liveTabBtn.classList.remove('active');
+    profileScreen.classList.remove('hidden');
+    liveMatchScreen.classList.add('hidden');
+    stopGsiPolling();
+  });
+
+  liveTabBtn.addEventListener('click', () => {
+    liveTabBtn.classList.add('active');
+    profileTabBtn.classList.remove('active');
+    liveMatchScreen.classList.remove('hidden');
+    profileScreen.classList.add('hidden');
+    startGsiPolling();
+  });
+
+  async function processInputAndLoad(inputVal, triggerOpen = false, forceOverlayCs2 = false) {
+    const resolvedId = await resolveToSteamID64(inputVal);
+    if (resolvedId) {
+      loadNoteForIdentifier(resolvedId);
+      if (triggerOpen) {
+        triggerAutoOpen(resolvedId, { forceCs2Tracker: forceOverlayCs2 });
+      }
+    }
+    return resolvedId;
+  }
+
+  async function applyOverlayProfileUrl(url) {
+    if (!url || !url.includes('steamcommunity.com')) return;
+    profileTabBtn.click();
+    profileInput.value = url;
+    errorMsg.classList.add('hidden');
+    profileInput.classList.remove('error');
+    await processInputAndLoad(url, true, true);
+  }
+
+  async function loadOverlayProfileIfAny() {
+    if (!window.CS2 || !window.CS2.getCurrentProfileUrl) return;
+    try {
+      const url = await window.CS2.getCurrentProfileUrl();
+      if (url && url.includes('steamcommunity.com')) {
+        await applyOverlayProfileUrl(url);
+      }
+    } catch (e) {}
+  }
+
+  // Load settings & apply i18n
+  storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags'], async (res) => {
+    if (res.language) currentLang = res.language;
+    if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
+    if (res.auto_open_trackers) autoOpenSettings = { ...autoOpenSettings, ...res.auto_open_trackers };
+    if (res.custom_tags && Array.isArray(res.custom_tags)) customTags = res.custom_tags;
+
+    langSelect.value = currentLang;
+    autoPasteCheckbox.checked = autoPasteEnabled;
+    autoOpenCstracker.checked = autoOpenSettings.cstracker;
+    autoOpenCs2tracker.checked = autoOpenSettings.cs2tracker;
+    autoOpenFaceit.checked = autoOpenSettings.faceit;
+    autoOpenCsstats.checked = autoOpenSettings.csstats;
+
+    // Load API Keys from chrome.storage.local
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], (keyRes) => {
+        if (faceitApiKeyInput && keyRes.faceitApiKey) faceitApiKeyInput.value = keyRes.faceitApiKey;
+        if (steamApiKeyInput && keyRes.steamApiKey) steamApiKeyInput.value = keyRes.steamApiKey;
+      });
+    } else {
+      if (faceitApiKeyInput) faceitApiKeyInput.value = localStorage.getItem('faceitApiKey') || '';
+      if (steamApiKeyInput) steamApiKeyInput.value = localStorage.getItem('steamApiKey') || '';
+    }
+
+    applyI18n(currentLang);
+    renderQuickTags();
+    renderCustomTagsSettings();
+
+    if (autoPasteEnabled) {
+      try {
+        const clipboardText = await window.CS2.readClipboard();
+        if (clipboardText) {
+          const cleaned = clipboardText.trim();
+          if (cleaned.includes('steamcommunity.com') || /^\d{17}$/.test(cleaned) || /^[a-zA-Z0-9_-]{3,}$/.test(cleaned)) {
+            profileInput.value = cleaned;
+            await processInputAndLoad(cleaned, true);
+          }
+        }
+      } catch (err) {}
+    }
+
+    await loadOverlayProfileIfAny();
+  });
+
+  function applyI18n(lang) {
+    const dict = i18n[lang] || i18n.ru;
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const key = el.getAttribute('data-i18n');
+      if (dict[key]) {
+        el.textContent = dict[key];
+      }
+    });
+    if (dict.profilePlaceholder) profileInput.placeholder = dict.profilePlaceholder;
+    if (dict.notePlaceholder) playerNote.placeholder = dict.notePlaceholder;
+    if (dict.tagNamePlaceholder) newTagName.placeholder = dict.tagNamePlaceholder;
+    if (dict.searchPlaceholder) modalSearchInput.placeholder = dict.searchPlaceholder;
+  }
+
+  langSelect.addEventListener('change', () => {
+    currentLang = langSelect.value;
+    storage.set({ language: currentLang }, () => {
+      applyI18n(currentLang);
+    });
+  });
+
+  autoPasteCheckbox.addEventListener('change', () => {
+    autoPasteEnabled = autoPasteCheckbox.checked;
+    storage.set({ auto_paste: autoPasteEnabled });
+  });
+
+  function saveAutoOpenSettings() {
+    autoOpenSettings = {
+      cstracker: autoOpenCstracker.checked,
+      cs2tracker: autoOpenCs2tracker.checked,
+      faceit: autoOpenFaceit.checked,
+      csstats: autoOpenCsstats.checked
+    };
+    storage.set({ auto_open_trackers: autoOpenSettings });
+  }
+
+  autoOpenCstracker.addEventListener('change', saveAutoOpenSettings);
+  autoOpenCs2tracker.addEventListener('change', saveAutoOpenSettings);
+  autoOpenFaceit.addEventListener('change', saveAutoOpenSettings);
+  autoOpenCsstats.addEventListener('change', saveAutoOpenSettings);
+
+  // API Keys password visibility toggle and auto-save
+  let apiKeyStatusTimer = null;
+  function showApiKeySavedIndicator() {
+    if (!apiKeysStatus) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    apiKeysStatus.textContent = `✓ ${dict.apiKeySaved || 'Сохранено'}`;
+    if (apiKeyStatusTimer) clearTimeout(apiKeyStatusTimer);
+    apiKeyStatusTimer = setTimeout(() => {
+      if (apiKeysStatus) apiKeysStatus.textContent = '';
+    }, 2000);
+  }
+
+  function saveApiKey(keyName, value) {
+    const trimmed = value.trim();
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [keyName]: trimmed }, () => {
+        showApiKeySavedIndicator();
+      });
+    } else {
+      localStorage.setItem(keyName, trimmed);
+      showApiKeySavedIndicator();
+    }
+  }
+
+  if (faceitApiKeyInput) {
+    faceitApiKeyInput.addEventListener('change', () => {
+      saveApiKey('faceitApiKey', faceitApiKeyInput.value);
+    });
+    faceitApiKeyInput.addEventListener('blur', () => {
+      saveApiKey('faceitApiKey', faceitApiKeyInput.value);
+    });
+  }
+
+  if (toggleFaceitKeyBtn && faceitApiKeyInput) {
+    toggleFaceitKeyBtn.addEventListener('click', () => {
+      if (faceitApiKeyInput.type === 'password') {
+        faceitApiKeyInput.type = 'text';
+        toggleFaceitKeyBtn.textContent = '🔒';
+      } else {
+        faceitApiKeyInput.type = 'password';
+        toggleFaceitKeyBtn.textContent = '👁️';
+      }
+    });
+  }
+
+  if (steamApiKeyInput) {
+    steamApiKeyInput.addEventListener('change', () => {
+      saveApiKey('steamApiKey', steamApiKeyInput.value);
+    });
+    steamApiKeyInput.addEventListener('blur', () => {
+      saveApiKey('steamApiKey', steamApiKeyInput.value);
+    });
+  }
+
+  if (toggleSteamKeyBtn && steamApiKeyInput) {
+    toggleSteamKeyBtn.addEventListener('click', () => {
+      if (steamApiKeyInput.type === 'password') {
+        steamApiKeyInput.type = 'text';
+        toggleSteamKeyBtn.textContent = '🔒';
+      } else {
+        steamApiKeyInput.type = 'password';
+        toggleSteamKeyBtn.textContent = '👁️';
+      }
+    });
+  }
+
+  settingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+  closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) settingsModal.classList.add('hidden');
+  });
+
+  function triggerAutoOpen(identifier, options = {}) {
+    if (!identifier) return;
+    const isNew = identifier !== lastAutoOpenedId;
+    if (isNew) {
+      lastAutoOpenedId = identifier;
+
+      if (autoOpenSettings.cstracker) {
+        window.CS2.openTracker(`https://cstracker.gg/players/${identifier}`);
+      }
+      if (autoOpenSettings.cs2tracker) {
+        window.CS2.openTracker(`https://cs2tracker.gg/stats/${identifier}`);
+      }
+      if (autoOpenSettings.faceit) {
+        window.CS2.openTracker(`https://faceitfinder.com/profile/${identifier}`);
+      }
+      if (autoOpenSettings.csstats) {
+        window.CS2.openTracker(`https://csstats.gg/player/${identifier}`);
+      }
+    }
+
+    // Профиль открыт в оверлее Steam: всегда открываем CS2Tracker в оверлее (один раз на игрока).
+    if (options.forceCs2Tracker && /^\d{17}$/.test(identifier) && identifier !== lastOverlayTrackerId) {
+      lastOverlayTrackerId = identifier;
+      if (!(isNew && autoOpenSettings.cs2tracker)) {
+        window.CS2.openTracker(`https://cs2tracker.gg/stats/${identifier}`);
+      }
+    }
+  }
+
+  function renderQuickTags() {
+    tagsContainer.innerHTML = '';
+    customTags.forEach(tag => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tag-btn';
+      btn.setAttribute('data-color', tag.color);
+      btn.setAttribute('data-tag', tag.name);
+      btn.textContent = tag.name;
+      btn.addEventListener('click', () => {
+        const current = playerNote.value.trim();
+        playerNote.value = current ? `${current}, ${tag.name}` : tag.name;
+        playerNote.dispatchEvent(new Event('input'));
+      });
+      tagsContainer.appendChild(btn);
+    });
+  }
+
+  function renderCustomTagsSettings() {
+    customTagsList.innerHTML = '';
+    customTags.forEach((tag, index) => {
+      const item = document.createElement('div');
+      item.className = 'custom-tag-item';
+
+      const badge = document.createElement('span');
+      badge.className = 'tag-badge';
+      badge.setAttribute('data-color', tag.color || '');
+      badge.textContent = tag.name;
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'delete-tag-btn';
+      deleteBtn.setAttribute('data-index', String(index));
+      deleteBtn.textContent = '✕';
+
+      item.appendChild(badge);
+      item.appendChild(deleteBtn);
+      customTagsList.appendChild(item);
+    });
+
+    document.querySelectorAll('.delete-tag-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-index'), 10);
+        customTags.splice(idx, 1);
+        storage.set({ custom_tags: customTags }, () => {
+          renderQuickTags();
+          renderCustomTagsSettings();
+        });
+      });
+    });
+  }
+
+  addTagBtn.addEventListener('click', () => {
+    const name = newTagName.value.trim();
+    const color = newTagColor.value;
+    const dict = i18n[currentLang] || i18n.ru;
+
+    if (!name) {
+      alert(dict.tagNameRequired || 'Tag name is required.');
+      return;
+    }
+
+    customTags.push({ name, color });
+    newTagName.value = '';
+    storage.set({ custom_tags: customTags }, () => {
+      renderQuickTags();
+      renderCustomTagsSettings();
+    });
+  });
+
+  async function loadNoteForIdentifier(identifier) {
+    if (!identifier) {
+      playerNote.value = '';
+      noteStatus.textContent = '';
+      // Clear profile-tab player-info badges
+      const piBadgesProfile = document.getElementById('profilePiBadges');
+      if (piBadgesProfile) piBadgesProfile.innerHTML = '';
+      return;
+    }
+    storage.get([identifier], async (result) => {
+      const val = result && result[identifier];
+      let currentText = '';
+      let currentLastName = '';
+      let history = [];
+
+      if (typeof val === 'string') {
+        currentText = val;
+      } else if (val && typeof val === 'object') {
+        currentText = val.text || '';
+        currentLastName = val.lastName || '';
+        history = Array.isArray(val.namesHistory) ? val.namesHistory : [];
+      }
+
+      playerNote.value = currentText;
+      if (currentText.trim()) {
+        playerNote.classList.add('expanded');
+      } else {
+        playerNote.classList.remove('expanded');
+      }
+
+      // Fetch and render player-info badges in Profile tab
+      let profileInfo = null;
+      if (/^\d{17}$/.test(identifier)) {
+        const piBadgesProfile = document.getElementById('profilePiBadges');
+        if (piBadgesProfile) {
+          piBadgesProfile.innerHTML = '<span class="pi-badge pi-badge--muted">⏳ Загрузка...</span>';
+          profileInfo = await fetchPlayerInfoBadges(identifier, piBadgesProfile);
+        }
+      }
+
+      if (!currentLastName && /^\d{17}$/.test(identifier)) {
+        try {
+          let fetchedName = '';
+          if (profileInfo && profileInfo.nickname) {
+            fetchedName = sanitizeNickname(profileInfo.nickname);
+          }
+          if (!fetchedName) {
+            fetchedName = await fetchSteamNickname(identifier);
+          }
+          if (fetchedName) {
+            if (!history.includes(fetchedName)) history.push(fetchedName);
+            const updatedObj = {
+              text: currentText,
+              lastName: fetchedName,
+              namesHistory: history,
+              updatedAt: new Date().toISOString()
+            };
+            storage.set({ [identifier]: updatedObj });
+          }
+        } catch (e) {
+          console.error('Error fetching steam name:', e);
+        }
+      }
+    });
+  }
+
+  clearInputBtn.addEventListener('click', () => {
+    profileInput.value = '';
+    errorMsg.classList.add('hidden');
+    profileInput.classList.remove('error');
+    playerNote.value = '';
+    noteStatus.textContent = '';
+    lastAutoOpenedId = null;
+    profileInput.focus();
+  });
+
+  pasteClipboardBtn.addEventListener('click', async () => {
+    const dict = i18n[currentLang] || i18n.ru;
+    try {
+      const text = await window.CS2.readClipboard();
+      if (text) {
+        const cleaned = text.trim();
+        profileInput.value = cleaned;
+        errorMsg.classList.add('hidden');
+        profileInput.classList.remove('error');
+        await processInputAndLoad(cleaned, true);
+      } else {
+        alert(dict.clipboardEmpty);
+      }
+    } catch (err) {
+      alert(dict.clipboardError);
+    }
+  });
+
+  if (window.CS2 && window.CS2.isTauri) {
+    tabUrlBtn.title = 'Взять профиль из оверлея Steam';
+  }
+
+  tabUrlBtn.addEventListener('click', async () => {
+    const dict = i18n[currentLang] || i18n.ru;
+    const url = await window.CS2.getCurrentProfileUrl();
+    if (url && url.includes('steamcommunity.com')) {
+      profileInput.value = url;
+      errorMsg.classList.add('hidden');
+      profileInput.classList.remove('error');
+      await processInputAndLoad(url, true);
+    } else {
+      alert(dict.notSteamTab);
+    }
+  });
+
+  async function handleRedirect(urlBuilder) {
+    const rawValue = profileInput.value;
+    const identifier = await resolveToSteamID64(rawValue);
+
+    if (!identifier) {
+      errorMsg.classList.add('hidden');
+      profileInput.classList.add('error');
+      return;
+    }
+
+    errorMsg.classList.add('hidden');
+    profileInput.classList.remove('error');
+
+    const targetUrl = urlBuilder(identifier);
+    await window.CS2.openTracker(targetUrl);
+  }
+
+  cstrackerBtn.addEventListener('click', async () => {
+    await handleRedirect(id => `https://cstracker.gg/players/${id}`);
+  });
+
+  cs2trackerBtn.addEventListener('click', async () => {
+    await handleRedirect(id => `https://cs2tracker.gg/stats/${id}`);
+  });
+
+  faceitFinderBtn.addEventListener('click', async () => {
+    await handleRedirect(id => `https://faceitfinder.com/profile/${id}`);
+  });
+
+  csstatsBtn.addEventListener('click', async () => {
+    await handleRedirect(id => `https://csstats.gg/player/${id}`);
+  });
+
+  const recentSteamBtn = document.getElementById('recentSteamBtn');
+  if (recentSteamBtn) {
+    recentSteamBtn.addEventListener('click', async () => {
+      const rawValue = profileInput.value.trim();
+      const identifier = rawValue ? await resolveToSteamID64(rawValue) : null;
+      const base = identifier
+        ? `https://steamcommunity.com/profiles/${identifier}`
+        : 'https://steamcommunity.com/my';
+      const url = `${base}/friends/coplay/`;
+      window.CS2.openTracker(url);
+    });
+  }
+
+  profileInput.addEventListener('input', async () => {
+    if (errorMsg && !errorMsg.classList.contains('hidden')) {
+      errorMsg.classList.add('hidden');
+      profileInput.classList.remove('error');
+    }
+    const val = profileInput.value;
+    const identifier = await resolveToSteamID64(val);
+    loadNoteForIdentifier(identifier);
+    
+    if (identifier && (/^\d{17}$/.test(identifier) || val.includes('steamcommunity.com'))) {
+      triggerAutoOpen(identifier);
+    }
+  });
+
+  playerNote.addEventListener('focus', () => {
+    playerNote.classList.add('expanded');
+  });
+
+  playerNote.addEventListener('blur', () => {
+    if (!playerNote.value.trim()) {
+      playerNote.classList.remove('expanded');
+    }
+  });
+
+  playerNote.addEventListener('input', async () => {
+    if (playerNote.value.trim()) {
+      playerNote.classList.add('expanded');
+    }
+    const dict = i18n[currentLang] || i18n.ru;
+    const identifier = await resolveToSteamID64(profileInput.value);
+    if (!identifier) {
+      noteStatus.textContent = dict.enterIdStatus;
+      return;
+    }
+
+    const noteText = playerNote.value;
+    noteStatus.textContent = dict.savingStatus;
+
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      storage.get([identifier], async (res) => {
+        const oldVal = res && res[identifier];
+        let history = [];
+        let lastN = '';
+
+        if (typeof oldVal === 'object' && oldVal !== null) {
+          history = Array.isArray(oldVal.namesHistory) ? [...oldVal.namesHistory] : (oldVal.name ? [oldVal.name] : []);
+          lastN = oldVal.lastName || '';
+        }
+
+        if (!lastN) {
+          lastN = await fetchSteamNickname(identifier);
+        }
+
+        if (lastN && !history.includes(lastN)) {
+          history.push(lastN);
+        }
+
+        const noteObj = {
+          text: noteText,
+          lastName: lastN,
+          namesHistory: history,
+          updatedAt: new Date().toISOString()
+        };
+
+        storage.set({ [identifier]: noteObj }, () => {
+          noteStatus.textContent = dict.savedStatus;
+          setTimeout(() => {
+            if (noteStatus.textContent === dict.savedStatus) noteStatus.textContent = '';
+          }, 2000);
+        });
+      });
+    }, 500);
+  });
+
+  deleteNoteBtn.addEventListener('click', async () => {
+    const dict = i18n[currentLang] || i18n.ru;
+    const identifier = await resolveToSteamID64(profileInput.value);
+    playerNote.classList.remove('expanded');
+    if (!identifier) {
+      playerNote.value = '';
+      noteStatus.textContent = '';
+      return;
+    }
+
+    storage.remove(identifier, () => {
+      playerNote.value = '';
+      playerNote.classList.remove('expanded');
+      noteStatus.textContent = dict.deletedStatus;
+      setTimeout(() => {
+        if (noteStatus.textContent === dict.deletedStatus) {
+          noteStatus.textContent = '';
+        }
+      }, 2000);
+    });
+  });
+
+  exportBtn.addEventListener('click', () => {
+    storage.get(null, (items) => {
+      const exportData = { ...items };
+      delete exportData.custom_tags;
+      delete exportData.language;
+      delete exportData.auto_paste;
+      delete exportData.auto_open_trackers;
+      delete exportData.faceitApiKey;
+      delete exportData.steamApiKey;
+
+      const content = JSON.stringify(exportData, null, 2);
+      window.CS2.saveTextFile('cs2_notes_backup.json', content);
+    });
+  });
+
+  async function applyImportText(text) {
+    const dict = i18n[currentLang] || i18n.ru;
+    try {
+      const importedData = JSON.parse(text);
+      if (typeof importedData === 'object' && importedData !== null) {
+        storage.set(importedData, async () => {
+          alert(dict.importedSuccess);
+          const identifier = await resolveToSteamID64(profileInput.value);
+          loadNoteForIdentifier(identifier);
+        });
+      } else {
+        alert(dict.invalidBackup);
+      }
+    } catch (err) {
+      alert(dict.importError);
+    }
+  }
+
+  importBtn.addEventListener('click', async () => {
+    if (window.CS2 && window.CS2.isTauri) {
+      const text = await window.CS2.loadTextFile();
+      if (text) await applyImportText(text);
+    } else {
+      importFileInput.click();
+    }
+  });
+
+  importFileInput.addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      await applyImportText(String(e.target.result || ''));
+      importFileInput.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  function renderNotesList(filterQuery = '') {
+    notesListContainer.innerHTML = '';
+    const dict = i18n[currentLang] || i18n.ru;
+
+    storage.get(null, (items) => {
+      const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+      const keys = Object.keys(items).filter(k => !excludeKeys.includes(k));       
+      const query = filterQuery.toLowerCase();
+
+      const filteredKeys = keys.filter(key => {
+        const val = items[key];
+        const noteText = (typeof val === 'object' && val !== null) ? (val.text || '') : (val || '');
+        const lastName = (typeof val === 'object' && val !== null) ? (val.lastName || '') : '';
+        const historyArr = (typeof val === 'object' && val !== null && Array.isArray(val.namesHistory)) ? val.namesHistory : [];
+        const historyStr = historyArr.join(' ').toLowerCase();
+
+        return key.toLowerCase().includes(query) || 
+               noteText.toLowerCase().includes(query) || 
+               lastName.toLowerCase().includes(query) || 
+               historyStr.includes(query);
+      });
+
+      if (filteredKeys.length === 0) {
+        notesListContainer.innerHTML = `<div class="no-notes">${dict.noNotesFound}</div>`;
+        return;
+      }
+
+      filteredKeys.forEach(key => {
+        const rawItem = items[key];
+        let noteText = '';
+        let lastName = '';
+        let history = [];
+
+        if (typeof rawItem === 'string') {
+          noteText = rawItem;
+        } else if (rawItem && typeof rawItem === 'object') {
+          noteText = rawItem.text || '';
+          lastName = rawItem.lastName || '';
+          history = Array.isArray(rawItem.namesHistory) ? rawItem.namesHistory : [];
+        }
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'note-item';
+
+        const idDiv = document.createElement('div');
+        idDiv.className = 'note-item-id';
+        idDiv.style.cssText = 'color: #ff9900; font-weight: bold;';
+        idDiv.textContent = key;
+
+        if (lastName) {
+          const nameSpan = document.createElement('span');
+          nameSpan.style.cssText = 'color: #4cd137; font-weight: bold; margin-left: 6px;';
+          nameSpan.textContent = `(${lastName})`;
+          idDiv.appendChild(nameSpan);
+        }
+        itemEl.appendChild(idDiv);
+
+        const textDiv = document.createElement('div');
+        textDiv.className = 'note-item-text';
+        textDiv.style.cssText = 'color: #ddd; margin-top: 2px;';
+        textDiv.textContent = noteText;
+        itemEl.appendChild(textDiv);
+
+        if (history.length > 1) {
+          const akaDiv = document.createElement('div');
+          akaDiv.className = 'note-item-aka';
+          akaDiv.style.cssText = 'font-size: 10px; color: #aaa; margin-top: 3px;';
+          akaDiv.textContent = `📜 AKA: ${history.join(' ➔ ')}`;
+          itemEl.appendChild(akaDiv);
+        }
+        itemEl.addEventListener('click', () => {
+          profileInput.value = key;
+          loadNoteForIdentifier(key);
+          triggerAutoOpen(key);
+          allNotesModal.classList.add('hidden');
+        });
+        notesListContainer.appendChild(itemEl);
+      });
+    });
+  }
+
+  viewAllNotesBtn.addEventListener('click', () => {
+    modalSearchInput.value = '';
+    renderNotesList();
+    allNotesModal.classList.remove('hidden');
+  });
+
+  closeModalBtn.addEventListener('click', () => {
+    allNotesModal.classList.add('hidden');
+  });
+
+  allNotesModal.addEventListener('click', (e) => {
+    if (e.target === allNotesModal) {
+      allNotesModal.classList.add('hidden');
+    }
+  });
+
+  modalSearchInput.addEventListener('input', () => {
+    renderNotesList(modalSearchInput.value);
+  });
+
+  // GSI Polling (3 seconds interval)
+  function startGsiPolling() {
+    if (gsiPollInterval) clearInterval(gsiPollInterval);
+    pollGsiState();
+    gsiPollInterval = setInterval(pollGsiState, 3000);
+  }
+
+  function stopGsiPolling() {
+    if (gsiPollInterval) {
+      clearInterval(gsiPollInterval);
+      gsiPollInterval = null;
+    }
+  }
+
+  async function pollGsiState() {
+    const dict = i18n[currentLang] || i18n.ru;
+    try {
+      const data = await window.CS2.getStatus();
+
+      if (data && data.connected) {
+        gsiIndicator.className = 'gsi-dot connected';
+        gsiStatusText.textContent = dict.gsiConnected;
+        if (gsiHelperCard) gsiHelperCard.classList.add('hidden');
+        if (debugInfo) {
+          debugInfo.textContent = `Players: ${(data.players || []).length} | GSI Keys: ${(data.rawKeys || []).join(', ')}`;
+        }
+
+        if (data.map) {
+          matchInfoCard.classList.remove('hidden');
+          const mapName = (data.map.name || data.map.mode || 'CS2 Match').replace(/^(de_|cs_|ar_|fy_)/i, '').toUpperCase();
+          matchMap.textContent = `${dict.mapLabel}${mapName}`;
+          matchScore.textContent = `${dict.scoreLabel}CT ${data.map.score_ct || 0} : T ${data.map.score_t || 0}`;
+        }
+
+        renderLiveTeams(data.players || []);
+      } else {
+        gsiIndicator.className = 'gsi-dot disconnected';
+        gsiStatusText.textContent = dict.gsiWaiting;
+        if (debugInfo) {
+          debugInfo.textContent = 'GSI Keys: none (Disconnected)';
+        }
+        matchInfoCard.classList.add('hidden');
+        teamTList.innerHTML = `<div class="no-notes">${dict.noPlayersLive}</div>`;
+        teamCTList.innerHTML = `<div class="no-notes">${dict.noPlayersLive}</div>`;
+        if (gsiHelperCard) gsiHelperCard.classList.add('hidden');
+      }
+    } catch (e) {
+      gsiIndicator.className = 'gsi-dot disconnected';
+      gsiStatusText.textContent = dict.gsiWaiting;
+      if (debugInfo) {
+        debugInfo.textContent = 'GSI Keys: none (Disconnected / Server Off)';
+      }
+      matchInfoCard.classList.add('hidden');
+      teamTList.innerHTML = `<div class="no-notes">${dict.noPlayersLive}</div>`;
+      teamCTList.innerHTML = `<div class="no-notes">${dict.noPlayersLive}</div>`;
+      if (gsiHelperCard) gsiHelperCard.classList.remove('hidden');
+    }
+  }
+
+  const expandedPlayerIds = new Set();
+
+  function renderLiveTeams(players) {
+    try {
+      const steamIds = players.map(p => p.steamid || p.steamId);
+      storage.get(steamIds, (notesMap) => {
+        try {
+          teamTList.innerHTML = '';
+          teamCTList.innerHTML = '';
+
+          const tPlayers = players.filter(p => p.team === 'T');
+          const ctPlayers = players.filter(p => p.team === 'CT');
+
+          if (tPlayers.length === 0) {
+            const noNote = document.createElement('div');
+            noNote.className = 'no-notes';
+            noNote.textContent = '-';
+            teamTList.appendChild(noNote);
+          } else {
+            tPlayers.forEach(p => renderPlayerCard(p, teamTList, notesMap ? notesMap[p.steamid || p.steamId] : null));
+          }
+
+          if (ctPlayers.length === 0) {
+            const noNote = document.createElement('div');
+            noNote.className = 'no-notes';
+            noNote.textContent = '-';
+            teamCTList.appendChild(noNote);
+          } else {
+            ctPlayers.forEach(p => renderPlayerCard(p, teamCTList, notesMap ? notesMap[p.steamid || p.steamId] : null));
+          }
+        } catch (e) {
+          console.error('GSI Render error:', e);
+        }
+      });
+    } catch (e) {
+      console.error('GSI Render error:', e);
+    }
+  }
+
+  function renderPlayerCard(player, container, noteData) {
+    try {
+      const card = document.createElement('div');
+      const hp = player.hp !== undefined ? player.hp : 100;
+      const isDead = hp === 0;
+      card.className = `live-player-card${isDead ? ' dead' : ''}`;
+
+      const sid = player.steamid || player.steamId;
+      if (sid && expandedPlayerIds.has(String(sid))) {
+        card.classList.add('expanded');
+      }
+
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.live-tracker-link') || e.target.closest('a')) return;
+        card.classList.toggle('expanded');
+        if (sid) {
+          if (card.classList.contains('expanded')) {
+            expandedPlayerIds.add(String(sid));
+          } else {
+            expandedPlayerIds.delete(String(sid));
+          }
+        }
+      });
+
+      let rawNoteText = '';
+      if (typeof noteData === 'string') {
+        rawNoteText = noteData;
+      } else if (noteData && typeof noteData === 'object') {
+        rawNoteText = noteData.text || '';
+      }
+
+      const currentName = sanitizeNickname(player.name);
+
+      if (sid && currentName && currentName !== 'No Nickname' && currentName !== 'Invisible Name') {
+        storage.get([sid], (res) => {
+          if (res && res[sid]) {
+            const oldData = res[sid];
+            let existingText = '';
+            let history = [];
+
+            if (typeof oldData === 'string') {
+              existingText = oldData;
+            } else if (oldData && typeof oldData === 'object') {
+              existingText = oldData.text || '';
+              if (Array.isArray(oldData.namesHistory)) {
+                history = [...oldData.namesHistory];
+              } else if (oldData.name) {
+                history = [oldData.name];
+              }
+            }
+
+            if (currentName && !history.includes(currentName)) {
+              history.push(currentName);
+              const noteObjUpdated = {
+                text: existingText,
+                lastName: currentName,
+                namesHistory: history,
+                updatedAt: new Date().toISOString()
+              };
+              storage.set({ [sid]: noteObjUpdated });
+            }
+          }
+        });
+      }
+
+      const armor = player.armor !== undefined ? player.armor : 0;
+      const helmet = Boolean(player.helmet);
+      const armorIcon = helmet ? '🪖' : '🛡️';
+
+      const money = player.money !== undefined ? player.money : 0;
+      const kills = player.kills || 0;
+      const deaths = player.deaths || 0;
+      const assists = player.assists || 0;
+
+      // Header row safely created with DOM elements
+      const headerRow = document.createElement('div');
+      headerRow.className = 'live-player-header-row';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'live-player-name';
+      nameSpan.title = currentName;
+      nameSpan.textContent = currentName;
+
+      const expandIcon = document.createElement('span');
+      expandIcon.className = 'live-player-expand-icon';
+      expandIcon.textContent = '▼';
+
+      headerRow.appendChild(nameSpan);
+
+      if (player.isLocal) {
+        const roleSpan = document.createElement('span');
+        roleSpan.className = 'live-player-role live-player-role--local';
+        roleSpan.textContent = 'Вы';
+        roleSpan.title = 'Ваш аккаунт (provider.steamid)';
+        headerRow.appendChild(roleSpan);
+      } else if (player.isObserved) {
+        const roleSpan = document.createElement('span');
+        roleSpan.className = 'live-player-role live-player-role--observed';
+        roleSpan.textContent = '👁';
+        roleSpan.title = 'Наблюдаемый игрок (player.steamid)';
+        headerRow.appendChild(roleSpan);
+      }
+
+      headerRow.appendChild(expandIcon);
+      card.appendChild(headerRow);
+
+      // Details container
+      const detailsDiv = document.createElement('div');
+      detailsDiv.className = 'live-player-details';
+
+      const statsDiv = document.createElement('div');
+      statsDiv.className = 'player-stats';
+      statsDiv.style.cssText = 'font-size: 10px; color: #aaa; margin: 2px 0;';
+      statsDiv.textContent = `❤️ ${hp} ${armorIcon}${armor} | 💵 ${money} | 🎯 ${kills}/${deaths}/${assists}`;
+      detailsDiv.appendChild(statsDiv);
+
+      // Player-info badges (VAC, account age, CS2 hours)
+      const piBadgesDiv = document.createElement('div');
+      piBadgesDiv.className = 'pi-badges-row';
+      detailsDiv.appendChild(piBadgesDiv);
+      // Fire async — badges populate when card is expanded
+      if (sid) {
+        fetchPlayerInfoBadges(sid, piBadgesDiv);
+      }
+
+      if (rawNoteText) {
+        const noteDiv = document.createElement('div');
+        noteDiv.className = 'live-player-note';
+
+        if (Array.isArray(customTags)) {
+          customTags.forEach(tag => {
+            if (rawNoteText.includes(tag.name)) {
+              const badge = document.createElement('span');
+              badge.className = 'tag-badge';
+              badge.setAttribute('data-color', tag.color || '');
+              badge.style.cssText = 'font-size: 8px; padding: 1px 3px; margin-right: 3px;';
+              badge.textContent = tag.name;
+              noteDiv.appendChild(badge);
+            }
+          });
+        }
+
+        const noteTextSpan = document.createElement('span');
+        noteTextSpan.style.marginLeft = '2px';
+        noteTextSpan.textContent = rawNoteText;
+        noteDiv.appendChild(noteTextSpan);
+
+        detailsDiv.appendChild(noteDiv);
+      }
+
+      const trackersDiv = document.createElement('div');
+      trackersDiv.className = 'live-player-trackers';
+
+      const trackers = [
+        { label: 'CST', url: `https://cstracker.gg/players/${sid}` },
+        { label: 'CS2T', url: `https://cs2tracker.gg/stats/${sid}` },
+        { label: 'FF', url: `https://faceitfinder.com/profile/${sid}` },
+        { label: 'CSS', url: `https://csstats.gg/player/${sid}` },
+        { label: 'STM', url: `https://steamcommunity.com/profiles/${sid}` }
+      ];
+
+      trackers.forEach(tr => {
+        const btn = document.createElement('button');
+        btn.className = 'live-tracker-link';
+        btn.setAttribute('data-url', tr.url);
+        btn.textContent = tr.label;
+        btn.addEventListener('click', () => {
+          window.CS2.openTracker(tr.url);
+        });
+        trackersDiv.appendChild(btn);
+      });
+
+      detailsDiv.appendChild(trackersDiv);
+      card.appendChild(detailsDiv);
+      container.appendChild(card);
+    } catch (err) {
+      console.error('Render player card error:', err);
+    }
+  }
+
+  // About Modal elements & listeners
+  const aboutBtn = document.getElementById('aboutBtn');
+  const aboutModal = document.getElementById('aboutModal');
+  const closeAboutBtn = document.getElementById('closeAboutModal') || document.querySelector('.close-modal');
+
+  if (aboutBtn && aboutModal) {
+    aboutBtn.addEventListener('click', () => {
+      aboutModal.classList.remove('hidden');
+      aboutModal.style.display = 'flex';
+    });
+  }
+  if (closeAboutBtn && aboutModal) {
+    closeAboutBtn.addEventListener('click', () => {
+      aboutModal.classList.add('hidden');
+      aboutModal.style.display = 'none';
+    });
+  }
+  window.addEventListener('click', (e) => {
+    if (e.target === aboutModal) {
+      aboutModal.classList.add('hidden');
+      aboutModal.style.display = 'none';
+    }
+  });
+
+  // External link buttons & <a> tags handler
+  document.querySelectorAll('.external-link-btn, #aboutModal a[href]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      const url = el.getAttribute('data-url') || el.getAttribute('href');
+      if (url) {
+        window.CS2.openExternal(url);
+      }
+    });
+  });
+
+
+  // About Modal dynamic creation handler
+  const aboutBtnEl = document.getElementById('aboutBtn');
+  if (aboutBtnEl) {
+    aboutBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      showAboutModal();
+    });
+  }
+
+  function showAboutModal() {
+    let modal = document.getElementById('aboutModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'aboutModal';
+      document.body.appendChild(modal);
+    }
+    modal.className = 'custom-modal';
+    modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
+    modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
+      '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.5.0</span></h2>' +
+      '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
+      '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+      '<button class="ext-link-btn" data-url="https://t.me/r0dni" style="background:#2a2b3d;color:#fff;border:1px solid #444;padding:8px;border-radius:4px;cursor:pointer;font-size:12px;text-align:left;">💬 Написать в Telegram (@r0dni)</button>' +
+      '<button class="ext-link-btn" data-url="https://github.com/r0dni/cs2-profile-checker/issues" style="background:#2a2b3d;color:#fff;border:1px solid #444;padding:8px;border-radius:4px;cursor:pointer;font-size:12px;text-align:left;">🐛 Сообщить об ошибке / GitHub</button>' +
+      '</div>' +
+      '<div style="margin-top:15px;background:#15161e;padding:10px;border-radius:6px;border:1px solid #2a2b3d;">' +
+      '<div style="font-size:11px;color:#ff9900;font-weight:bold;margin-bottom:6px;">☕ Поддержать проект / Донат:</div>' +
+      '<div style="font-size:11px;color:#aaa;line-height:1.4;">• Buy Me a Coffee / СБП (Т-Банк)<br>• Crypto (USDT TRC20)</div>' +
+      '</div></div>';
+
+    document.getElementById('closeAboutModalX').onclick = () => modal.remove();
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+    modal.querySelectorAll('.ext-link-btn, .ext-link').forEach(elem => {
+      elem.onclick = (e) => {
+        e.preventDefault();
+        const url = elem.getAttribute('data-url') || elem.getAttribute('href');
+        if (url) window.CS2.openExternal(url);
+      };
+    });
+  }
+
+
+  // Direct click handler for steamProfileBtn
+  const steamProfileBtn = document.getElementById('steamProfileBtn');
+  if (steamProfileBtn) {
+    steamProfileBtn.addEventListener('click', async () => {
+      const rawValue = profileInput ? profileInput.value.trim() : '';
+      if (!rawValue) {
+        errorMsg.classList.remove('hidden');
+        profileInput.classList.add('error');
+        return;
+      }
+
+      if (rawValue.includes('steamcommunity.com')) {
+        errorMsg.classList.add('hidden');
+        profileInput.classList.remove('error');
+        window.CS2.openTracker(rawValue);
+        return;
+      }
+
+      const identifier = await resolveToSteamID64(rawValue);
+      if (identifier) {
+        errorMsg.classList.add('hidden');
+        profileInput.classList.remove('error');
+        window.CS2.openTracker(`https://steamcommunity.com/profiles/${identifier}`);
+      } else {
+        errorMsg.classList.remove('hidden');
+        profileInput.classList.add('error');
+      }
+    });
+  }
+
+  if (window.CS2 && window.CS2.onOverlayProfile) {
+    window.CS2.onOverlayProfile(async (payload) => {
+      const url = payload && payload.url;
+      if (!url) return;
+      await applyOverlayProfileUrl(url);
+    });
+  }
+
+});
