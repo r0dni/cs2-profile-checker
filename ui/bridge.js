@@ -153,6 +153,23 @@
       return await navigator.clipboard.writeText(String(text || ''));
     },
 
+    async getAutostart() {
+      if (isTauri) {
+        try {
+          return !!(await invoke('get_autostart'));
+        } catch (err) {
+          console.error('get_autostart failed:', err);
+          return null;
+        }
+      }
+      return null;
+    },
+
+    async setAutostart(enabled) {
+      if (isTauri) return !!(await invoke('set_autostart', { enabled: !!enabled }));
+      return null;
+    },
+
     async notesGetAll() {
       return await notesGetAllInternal();
     },

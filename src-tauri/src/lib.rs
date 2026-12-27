@@ -89,6 +89,27 @@ pub fn toggle_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn autostart_marker_path() -> Option<std::path::PathBuf> {
+    util::data_dir().map(|dir| dir.join("autostart_initialized"))
+}
+
+fn autostart_initialized() -> bool {
+    autostart_marker_path()
+        .map(|path| path.exists())
+        .unwrap_or(false)
+}
+
+/// Persist that the user has seen/changed the autostart setting, so the
+/// release build does not re-enable autostart behind their back.
+pub fn mark_autostart_initialized() {
+    if let Some(path) = autostart_marker_path() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, b"1");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let gsi_port: u16 = std::env::var("GSI_PORT")
@@ -191,14 +212,12 @@ pub fn run() {
                 None => util::app_log("No global hotkey could be registered"),
             }
 
-            #[cfg(not(debug_assertions))]
-            {
-                let skip_autostart = std::env::args().any(|arg| arg == "--no-autostart");
-                if !skip_autostart {
-                    use tauri_plugin_autostart::ManagerExt;
-                    if let Err(err) = app.autolaunch().enable() {
-                        util::app_log(format!("autostart enable failed: {err}"));
-                    }
+            let skip_autostart = std::env::args().any(|arg| arg == "--no-autostart");
+            if !skip_autostart && !cfg!(debug_assertions) && !autostart_initialized() {
+                use tauri_plugin_autostart::ManagerExt;
+                match app.autolaunch().enable() {
+                    Ok(()) => mark_autostart_initialized(),
+                    Err(err) => util::app_log(format!("autostart enable failed: {err}")),
                 }
             }
 
@@ -221,6 +240,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::notes_get_all,
             commands::notes_set,
             commands::notes_remove,

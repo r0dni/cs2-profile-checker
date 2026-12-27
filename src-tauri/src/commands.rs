@@ -6,11 +6,29 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[tauri::command]
 pub fn get_status(state: State<'_, AppState>) -> Value {
     state.gsi.status_json()
+}
+
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let autolaunch = app.autolaunch();
+    if enabled {
+        autolaunch.enable().map_err(|e| e.to_string())?;
+    } else {
+        autolaunch.disable().map_err(|e| e.to_string())?;
+    }
+    crate::mark_autostart_initialized();
+    autolaunch.is_enabled().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

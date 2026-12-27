@@ -139,6 +139,8 @@ const i18n = {
     viewAllNotesBtn: "📋 Все заметки",
     settingsTitle: "Настройки",
     langLabel: "Язык интерфейса",
+    autostartLabel: "Запускать при входе в Windows (свёрнуто в трей)",
+    autostartError: "Не удалось изменить автозапуск",
     autoPasteLabel: "Авто-вставка из буфера при открытии",
     autoOpenTitle: "Авто-открытие трекеров при вводе ID",
     tagsManagerLabel: "Конструктор быстрых тегов",
@@ -192,6 +194,8 @@ const i18n = {
     viewAllNotesBtn: "📋 All Notes",
     settingsTitle: "Settings",
     langLabel: "Language",
+    autostartLabel: "Launch at Windows startup (minimized to tray)",
+    autostartError: "Failed to change autostart",
     autoPasteLabel: "Auto-paste from clipboard on open",
     autoOpenTitle: "Auto-open trackers on ID input",
     tagsManagerLabel: "Quick Tags Manager",
@@ -436,6 +440,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const settingsModal = document.getElementById('settingsModal');
   const closeSettingsBtn = document.getElementById('closeSettingsBtn');
   const langSelect = document.getElementById('langSelect');
+  const autostartCheckbox = document.getElementById('autostartCheckbox');
+  const autostartStatus = document.getElementById('autostartStatus');
   const autoPasteCheckbox = document.getElementById('autoPasteCheckbox');
   
   const autoOpenCstracker = document.getElementById('autoOpenCstracker');
@@ -547,6 +553,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyI18n(currentLang);
     renderQuickTags();
     renderCustomTagsSettings();
+    await initAutostartControl();
 
     if (autoPasteEnabled) {
       try {
@@ -589,6 +596,63 @@ document.addEventListener('DOMContentLoaded', async () => {
     autoPasteEnabled = autoPasteCheckbox.checked;
     storage.set({ auto_paste: autoPasteEnabled });
   });
+
+  // Autostart (Windows startup) toggle. The OS registry is the source of truth.
+  let autostartStatusTimer = null;
+  function showAutostartStatus(text, isError) {
+    if (!autostartStatus) return;
+    autostartStatus.textContent = text || '';
+    autostartStatus.style.color = isError ? '#ff6b6b' : '';
+    if (autostartStatusTimer) clearTimeout(autostartStatusTimer);
+    if (text && !isError) {
+      autostartStatusTimer = setTimeout(() => {
+        if (autostartStatus) autostartStatus.textContent = '';
+      }, 2000);
+    }
+  }
+
+  async function initAutostartControl() {
+    if (!autostartCheckbox) return;
+    if (!window.CS2 || !window.CS2.isTauri || !window.CS2.getAutostart) {
+      autostartCheckbox.disabled = true;
+      return;
+    }
+    try {
+      const enabled = await window.CS2.getAutostart();
+      if (enabled === null || enabled === undefined) {
+        autostartCheckbox.disabled = true;
+        return;
+      }
+      autostartCheckbox.disabled = false;
+      autostartCheckbox.checked = !!enabled;
+    } catch (err) {
+      console.error('Failed to load autostart state:', err);
+      autostartCheckbox.disabled = true;
+    }
+  }
+
+  if (autostartCheckbox) {
+    autostartCheckbox.addEventListener('change', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      const desired = autostartCheckbox.checked;
+      autostartCheckbox.disabled = true;
+      try {
+        const actual = await window.CS2.setAutostart(desired);
+        if (actual === null || actual === undefined) {
+          autostartCheckbox.checked = !desired;
+          return;
+        }
+        autostartCheckbox.checked = !!actual;
+        showAutostartStatus(`✓ ${dict.savedStatus || 'Сохранено'}`, false);
+      } catch (err) {
+        console.error('Failed to set autostart:', err);
+        autostartCheckbox.checked = !desired;
+        showAutostartStatus(dict.autostartError || 'Не удалось изменить автозапуск', true);
+      } finally {
+        autostartCheckbox.disabled = false;
+      }
+    });
+  }
 
   function saveAutoOpenSettings() {
     autoOpenSettings = {
@@ -671,7 +735,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  settingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+  settingsBtn.addEventListener('click', () => {
+    settingsModal.classList.remove('hidden');
+    initAutostartControl();
+  });
   closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
   settingsModal.addEventListener('click', (e) => {
     if (e.target === settingsModal) settingsModal.classList.add('hidden');
@@ -1562,7 +1629,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.6.3</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.7.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
