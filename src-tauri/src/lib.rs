@@ -101,9 +101,13 @@ pub fn run() {
         .unwrap_or_else(|| "CS2_CHECKER_TOKEN".to_string());
 
     let player_info = Arc::new(player_info::PlayerInfoService::new());
-    let gsi_state = Arc::new(gsi::GsiState::new(gsi_token, player_info.clone()));
-    let overlay_state = Arc::new(overlay::OverlayState::default());
     let notes_store = Arc::new(notes::NotesStore::new());
+    let gsi_state = Arc::new(gsi::GsiState::new(
+        gsi_token,
+        player_info.clone(),
+        notes_store.clone(),
+    ));
+    let overlay_state = Arc::new(overlay::OverlayState::default());
 
     let gsi_for_setup = gsi_state.clone();
     let overlay_for_setup = overlay_state.clone();

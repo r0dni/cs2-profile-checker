@@ -1,8 +1,10 @@
+use crate::notes::NotesStore;
 use crate::player_info::PlayerInfoService;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -17,6 +19,7 @@ pub struct GsiState {
     inner: Mutex<GsiInner>,
     token: String,
     player_info: Arc<PlayerInfoService>,
+    notes: Arc<NotesStore>,
 }
 
 struct GsiInner {
@@ -67,11 +70,12 @@ impl GsiInner {
 }
 
 impl GsiState {
-    pub fn new(token: String, player_info: Arc<PlayerInfoService>) -> Self {
+    pub fn new(token: String, player_info: Arc<PlayerInfoService>, notes: Arc<NotesStore>) -> Self {
         Self {
             inner: Mutex::new(GsiInner::new()),
             token,
             player_info,
+            notes,
         }
     }
 
@@ -475,6 +479,12 @@ pub fn spawn_server(state: Arc<GsiState>, port: u16) {
             .route("/", post(handle_gsi))
             .route("/status", get(handle_status))
             .route("/player-info", get(handle_player_info))
+            .route(
+                "/overlay/notes",
+                get(handle_overlay_notes_get)
+                    .post(handle_overlay_notes_post)
+                    .options(handle_overlay_notes_options),
+            )
             .layer(DefaultBodyLimit::max(MAX_POST_BODY))
             .with_state(state);
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -517,6 +527,155 @@ async fn handle_gsi(
     }
     state.process_packet(&data);
     (StatusCode::OK, Json(json!({"success": true})))
+}
+
+fn overlay_origin(headers: &HeaderMap) -> Option<String> {
+    let origin = headers
+        .get("origin")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/');
+    if origin == "https://steamcommunity.com" {
+        Some(origin.to_string())
+    } else {
+        None
+    }
+}
+
+fn add_overlay_cors(response: &mut Response, origin: Option<&str>) {
+    if let Some(origin) = origin {
+        let headers = response.headers_mut();
+        if let Ok(value) = HeaderValue::from_str(origin) {
+            headers.insert(
+                HeaderName::from_static("access-control-allow-origin"),
+                value,
+            );
+        }
+        headers.insert(
+            HeaderName::from_static("access-control-allow-methods"),
+            HeaderValue::from_static("GET, POST, OPTIONS"),
+        );
+        headers.insert(
+            HeaderName::from_static("access-control-allow-headers"),
+            HeaderValue::from_static("content-type"),
+        );
+        headers.insert(
+            HeaderName::from_static("access-control-allow-private-network"),
+            HeaderValue::from_static("true"),
+        );
+        headers.insert(
+            HeaderName::from_static("vary"),
+            HeaderValue::from_static("Origin"),
+        );
+    }
+}
+
+fn overlay_response(status: StatusCode, headers: &HeaderMap, body: Value) -> Response {
+    let mut response = (status, Json(body)).into_response();
+    add_overlay_cors(&mut response, overlay_origin(headers).as_deref());
+    response
+}
+
+fn valid_note_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+async fn handle_overlay_notes_options(headers: HeaderMap) -> Response {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    add_overlay_cors(&mut response, overlay_origin(&headers).as_deref());
+    response
+}
+
+async fn handle_overlay_notes_get(
+    State(state): State<Arc<GsiState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if headers.get("origin").is_some() && overlay_origin(&headers).is_none() {
+        return overlay_response(
+            StatusCode::FORBIDDEN,
+            &headers,
+            json!({"ok": false, "error": "Origin not allowed"}),
+        );
+    }
+    let steamid = params.get("steamid").cloned().unwrap_or_default();
+    if !valid_note_key(&steamid) {
+        return overlay_response(
+            StatusCode::BAD_REQUEST,
+            &headers,
+            json!({"ok": false, "error": "Invalid steamid"}),
+        );
+    }
+    let note = state.notes.get(&steamid);
+    overlay_response(StatusCode::OK, &headers, json!({"ok": true, "note": note}))
+}
+
+async fn handle_overlay_notes_post(
+    State(state): State<Arc<GsiState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if headers.get("origin").is_some() && overlay_origin(&headers).is_none() {
+        return overlay_response(
+            StatusCode::FORBIDDEN,
+            &headers,
+            json!({"ok": false, "error": "Origin not allowed"}),
+        );
+    }
+    let data: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            return overlay_response(
+                StatusCode::BAD_REQUEST,
+                &headers,
+                json!({"ok": false, "error": "Invalid JSON"}),
+            )
+        }
+    };
+    let steamid = data
+        .get("steamid")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !valid_note_key(&steamid) {
+        return overlay_response(
+            StatusCode::BAD_REQUEST,
+            &headers,
+            json!({"ok": false, "error": "Invalid steamid"}),
+        );
+    }
+    let text = data
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if text.chars().count() > 50_000 {
+        return overlay_response(
+            StatusCode::BAD_REQUEST,
+            &headers,
+            json!({"ok": false, "error": "Note too long"}),
+        );
+    }
+    let last_name = data.get("lastName").and_then(|v| v.as_str());
+    let history = data.get("namesHistory").and_then(|v| v.as_array()).map(|arr| {
+        arr.iter()
+            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+            .collect::<Vec<_>>()
+    });
+    match state.notes.update_text(&steamid, &text, last_name, history) {
+        Ok(note) => overlay_response(StatusCode::OK, &headers, json!({"ok": true, "note": note})),
+        Err(err) => overlay_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &headers,
+            json!({"ok": false, "error": err}),
+        ),
+    }
 }
 
 async fn handle_player_info(

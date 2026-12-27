@@ -10,7 +10,7 @@
 - **Автоперехват профиля из оверлея Steam**: открыл в игре `Tab` → навёл на игрока → иконка «Профиль» → Steam открыл профиль в оверлее → приложение само подставляет игрока и открывается поверх игры.
 - **Второй монитор**: если в системе есть второй монитор, окно размещается по центру второго монитора (в том числе при автопоказе из оверлея) и показывается без перехвата фокуса у игры.
 - **Авто-открытие CS2Tracker**: при открытии нового профиля в оверлее Steam страница CS2Tracker автоматически открывается новой вкладкой в том же окне браузера оверлея; если вкладка CS2Tracker для этого профиля уже открыта, она не перезагружается и дубликат не создаётся.
-- **Заметки в оверлее**: в страницу Steam-профиля в оверлее добавляется плавающая панель CS2 Profile Checker с заметкой, историей имён (AKA) и временем обновления; панель сворачивается и автоматически обновляется при изменении заметки.
+- **Заметки в оверлее**: в страницу Steam-профиля в оверлее добавляется плавающая панель CS2 Profile Checker с редактором заметки (textarea, кнопка «Сохранить» / Ctrl+Enter, статус сохранения), историей имён (AKA) и временем обновления; панель сворачивается, сохраняет заметку в `notes.json` через приложение и автоматически обновляется при изменении заметки.
 - **Live-матч**: CS2 отправляет GSI на `127.0.0.1:3000`; показываются карта, счёт, команды и ростер (в обычной игре — свой и наблюдаемый игрок).
 - **Заметки и теги**: сохраняются локально; экспорт/импорт JSON (перенос заметок из старого расширения).
 - **Бейджи**: приватность, VAC/Game Ban, год аккаунта, часы CS2, FACEIT (если заданы API-ключи).
@@ -68,7 +68,7 @@ The old Chrome extension and Node server remain as a legacy option (`popup.*`, `
 - **Steam overlay auto-detection**: press `Tab` in game → hover a player → click the profile icon → the app picks up the Steam profile URL from the overlay and opens the player card on top of the game.
 - **Second monitor**: when a second monitor is present, the window is centered on it (including when auto-shown from the overlay) without stealing focus from the game.
 - **CS2Tracker auto-open**: opening a new profile in the Steam overlay automatically opens CS2Tracker in a new tab in the same overlay browser window; if the CS2Tracker tab for that profile is already open, it is left untouched (no reload, no duplicate).
-- **Notes in the overlay**: a floating CS2 Profile Checker panel is injected into the Steam profile page showing the note, nickname history (AKA) and update time; it can be collapsed and updates automatically when the note changes.
+- **Notes in the overlay**: a floating CS2 Profile Checker panel is injected into the Steam profile page with a note editor (textarea, Save button / Ctrl+Enter, save status), nickname history (AKA) and update time; it can be collapsed, saves the note to `notes.json` through the desktop app and updates automatically when the note changes.
 - **Live match** via CS2 GSI (`127.0.0.1:3000`), powered by the built-in Rust server.
 - **Notes, tags, nickname history**, JSON export/import (migrate notes from the old extension).
 - **Badges**: privacy, VAC/Game Ban, account year, CS2 hours, FACEIT (with optional API keys).

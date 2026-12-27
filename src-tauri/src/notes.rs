@@ -1,4 +1,4 @@
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -61,6 +61,58 @@ impl NotesStore {
             }
         }
         self.persist()
+    }
+
+    /// Update only the note text (called from the Steam overlay panel), preserving
+    /// nickname history and refreshing `updatedAt`.
+    pub fn update_text(
+        &self,
+        key: &str,
+        text: &str,
+        last_name: Option<&str>,
+        history: Option<Vec<String>>,
+    ) -> Result<Value, String> {
+        let existing = self.get(key);
+        let mut nickname = String::new();
+        let mut names: Vec<String> = Vec::new();
+        if let Some(Value::Object(obj)) = existing {
+            nickname = obj
+                .get("lastName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if let Some(arr) = obj.get("namesHistory").and_then(|v| v.as_array()) {
+                names = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect();
+            }
+        }
+        if let Some(name) = last_name {
+            let name = name.trim();
+            if !name.is_empty() {
+                nickname = name.to_string();
+            }
+        }
+        if let Some(hist) = history {
+            for item in hist {
+                let item = item.trim();
+                if !item.is_empty() && !names.iter().any(|n| n == item) {
+                    names.push(item.to_string());
+                }
+            }
+        }
+        if !nickname.is_empty() && !names.iter().any(|n| n == &nickname) {
+            names.push(nickname.clone());
+        }
+        let note = json!({
+            "text": text,
+            "lastName": nickname,
+            "namesHistory": names,
+            "updatedAt": crate::util::iso_now(),
+        });
+        self.set(key.to_string(), note.clone())?;
+        Ok(note)
     }
 
     fn persist(&self) -> Result<(), String> {

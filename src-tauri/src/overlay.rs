@@ -58,7 +58,7 @@ fn raw_profile_identifier(url: &str) -> Option<String> {
     }
 }
 
-fn note_payload(steamid: &str, note: Option<&Value>) -> Value {
+fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
     let mut text = String::new();
     let mut nickname = String::new();
     let mut history: Vec<String> = Vec::new();
@@ -97,7 +97,8 @@ fn note_payload(steamid: &str, note: Option<&Value>) -> Value {
         "text": text,
         "history": history,
         "updatedAt": updated_at,
-        "hasNote": has_note
+        "hasNote": has_note,
+        "apiBase": api_base
     })
 }
 
@@ -107,6 +108,10 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
+    if (host && (host.dataset.panelVersion !== '2' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note'))) {
+      host.remove();
+      host = null;
+    }
     if (!host) {
       host = document.createElement('div');
       host.id = ROOT_ID;
@@ -115,17 +120,24 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       const shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `<style>
         :host { all: initial; }
-        .card { font-family: 'Segoe UI', Arial, sans-serif; width: 300px; max-width: 40vw; background:#1e1f29; border:1px solid #ff9900; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.55); color:#eee; overflow:hidden; font-size:13px; line-height:1.4; }
+        .card { font-family: 'Segoe UI', Arial, sans-serif; width: 320px; max-width: 42vw; background:#1e1f29; border:1px solid #ff9900; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.55); color:#eee; overflow:hidden; font-size:13px; line-height:1.4; }
         .hdr { display:flex; align-items:center; gap:8px; padding:8px 10px; background:#252735; }
         .brand { color:#ff9900; font-weight:700; font-size:12px; letter-spacing:.3px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .btn { background:transparent; border:none; color:#aaa; cursor:pointer; font-size:14px; line-height:1; padding:2px 5px; border-radius:4px; }
         .btn:hover { background:rgba(255,255,255,.08); color:#fff; }
         .body { padding:9px 11px 11px; }
         .card.collapsed .body { display:none; }
-        .name { color:#4cd137; font-weight:600; font-size:12px; margin-bottom:4px; word-break:break-word; }
-        .note { white-space:pre-wrap; word-break:break-word; color:#f0f0f0; }
-        .empty { color:#8a8a96; font-style:italic; }
-        .meta { color:#8a8a96; font-size:11px; margin-top:7px; }
+        .name { color:#4cd137; font-weight:600; font-size:12px; margin-bottom:5px; word-break:break-word; }
+        textarea.note { width:100%; min-height:64px; max-height:200px; box-sizing:border-box; resize:vertical; background:#151620; color:#f0f0f0; border:1px solid #3a3d52; border-radius:5px; padding:6px 8px; font-family:inherit; font-size:12.5px; line-height:1.4; outline:none; }
+        textarea.note:focus { border-color:#ff9900; }
+        textarea.note::placeholder { color:#7d7f90; font-style:italic; }
+        .row { display:flex; align-items:center; gap:8px; margin-top:7px; }
+        .save { background:#ff9900; color:#1a1b24; border:none; border-radius:5px; padding:5px 12px; font-weight:700; font-size:12px; cursor:pointer; }
+        .save:hover { background:#ffab33; }
+        .save:disabled { opacity:.55; cursor:default; }
+        .status { color:#9ad39b; font-size:11px; flex:1; word-break:break-word; }
+        .status.err { color:#ff7676; }
+        .meta { color:#8a8a96; font-size:11px; margin-top:6px; }
       </style>
       <div class="card">
         <div class="hdr">
@@ -134,7 +146,11 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         </div>
         <div class="body">
           <div class="name"></div>
-          <div class="note"></div>
+          <textarea class="note" spellcheck="false" placeholder="Заметок нет — можно написать..."></textarea>
+          <div class="row">
+            <button class="save" type="button" data-act="save">Сохранить</button>
+            <span class="status"></span>
+          </div>
           <div class="meta"></div>
         </div>
       </div>`;
@@ -150,28 +166,104 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         toggle.textContent = collapsed ? '+' : '—';
         try { sessionStorage.setItem('cs2pc-notes-collapsed', collapsed ? '1' : '0'); } catch (e) {}
       });
+      const noteEl = shadow.querySelector('textarea.note');
+      const saveBtn = shadow.querySelector('[data-act="save"]');
+      const statusEl = shadow.querySelector('.status');
+      host.__cs2pc = { payload: P, dirty: false, saving: false };
+      host.dataset.panelVersion = '2';
+      noteEl.addEventListener('input', () => {
+        host.__cs2pc.dirty = true;
+        statusEl.className = 'status';
+        statusEl.textContent = 'Не сохранено';
+      });
+      noteEl.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          saveNote();
+        }
+      });
+      saveBtn.addEventListener('click', saveNote);
+      host.__cs2pc.applyAck = function(ok, id, updatedAt, errorText) {
+        const st = host.__cs2pc;
+        if (!st || String(st.pendingId || '') !== String(id)) return;
+        st.saving = false;
+        st.pendingId = null;
+        saveBtn.disabled = false;
+        delete host.dataset.pendingSave;
+        if (ok) {
+          const savedText = st.pendingText || noteEl.value;
+          st.payload.text = savedText;
+          if (updatedAt) st.payload.updatedAt = updatedAt;
+          if (noteEl.value === savedText) {
+            st.dirty = false;
+            statusEl.className = 'status';
+            statusEl.textContent = 'Сохранено';
+            setTimeout(() => {
+              if (statusEl.textContent === 'Сохранено') statusEl.textContent = '';
+            }, 2500);
+          } else {
+            st.dirty = true;
+            statusEl.className = 'status';
+            statusEl.textContent = 'Есть несохранённые изменения';
+          }
+          renderMeta();
+        } else {
+          statusEl.className = 'status err';
+          statusEl.textContent = 'Ошибка: ' + (errorText || 'не удалось сохранить');
+        }
+      };
+      function saveNote() {
+        const st = host.__cs2pc;
+        if (!st || st.saving) return;
+        st.saving = true;
+        saveBtn.disabled = true;
+        st.pendingText = noteEl.value;
+        const id = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8);
+        st.pendingId = id;
+        statusEl.className = 'status';
+        statusEl.textContent = 'Сохранение...';
+        host.dataset.pendingSave = JSON.stringify({
+          id: id,
+          steamid: st.payload.steamid,
+          text: st.pendingText,
+          lastName: st.payload.nickname || '',
+          namesHistory: st.payload.history || []
+        });
+        setTimeout(() => {
+          if (host.__cs2pc && host.__cs2pc.pendingId === id) {
+            host.__cs2pc.saving = false;
+            host.__cs2pc.pendingId = null;
+            saveBtn.disabled = false;
+            delete host.dataset.pendingSave;
+            statusEl.className = 'status err';
+            statusEl.textContent = 'Нет ответа приложения';
+          }
+        }, 5000);
+      }
     }
+    const st = host.__cs2pc || (host.__cs2pc = { payload: P, dirty: false, saving: false });
+    st.payload = P;
     const shadow = host.shadowRoot;
     const nameEl = shadow.querySelector('.name');
-    const noteEl = shadow.querySelector('.note');
+    const noteEl = shadow.querySelector('textarea.note');
     const metaEl = shadow.querySelector('.meta');
     nameEl.textContent = (P.nickname ? P.nickname + ' · ' : '') + P.steamid;
-    if (P.text && P.text.trim()) {
-      noteEl.className = 'note';
-      noteEl.textContent = P.text;
-    } else {
-      noteEl.className = 'note empty';
-      noteEl.textContent = 'Заметок нет';
+    if (!st.dirty && shadow.activeElement !== noteEl) {
+      noteEl.value = P.text || '';
     }
-    let meta = '';
-    if (P.history && P.history.length > 1) meta += 'AKA: ' + P.history.join(' → ') + '  ';
-    if (P.updatedAt) {
-      const d = new Date(P.updatedAt);
-      if (!isNaN(d.getTime())) meta += 'обновлено ' + d.toLocaleString('ru-RU');
+    renderMeta();
+    function renderMeta() {
+      const cur = host.__cs2pc.payload;
+      let meta = '';
+      if (cur.history && cur.history.length > 1) meta += 'AKA: ' + cur.history.join(' → ') + '  ';
+      if (cur.updatedAt) {
+        const d = new Date(cur.updatedAt);
+        if (!isNaN(d.getTime())) meta += 'обновлено ' + d.toLocaleString('ru-RU');
+      }
+      metaEl.textContent = meta.trim();
+      host.dataset.steamid = cur.steamid;
+      host.dataset.sig = JSON.stringify(cur);
     }
-    metaEl.textContent = meta.trim();
-    host.dataset.steamid = P.steamid;
-    host.dataset.sig = JSON.stringify(P);
   }
   build();
 })()"#;
@@ -181,11 +273,19 @@ fn build_note_script(payload: &Value) -> String {
     NOTES_PANEL_SCRIPT.replace("__PAYLOAD__", &payload_json)
 }
 
-async fn panel_present(ws_url: &str) -> Result<bool, String> {
+const PANEL_STATE_EXPR: &str = r#"(() => {
+  const h = document.getElementById('cs2-profile-checker-notes');
+  if (!h) return { present: false };
+  let pending = null;
+  try { pending = h.dataset.pendingSave ? JSON.parse(h.dataset.pendingSave) : null; } catch (e) {}
+  return { present: true, pending: pending };
+})()"#;
+
+async fn eval_target(ws_url: &str, expression: &str) -> Result<Option<Value>, String> {
     let commands = vec![json!({
         "method": "Runtime.evaluate",
         "params": {
-            "expression": "!!document.getElementById('cs2-profile-checker-notes')",
+            "expression": expression,
             "returnByValue": true
         }
     })];
@@ -196,12 +296,38 @@ async fn panel_present(ws_url: &str) -> Result<bool, String> {
     if let Some(error) = first.get("error") {
         return Err(error.to_string());
     }
+    if let Some(details) = first.get("result").and_then(|v| v.get("exceptionDetails")) {
+        return Err(details.to_string());
+    }
     Ok(first
         .get("result")
         .and_then(|r| r.get("result"))
         .and_then(|r| r.get("value"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false))
+        .cloned())
+}
+
+async fn panel_state(ws_url: &str) -> Result<Value, String> {
+    eval_target(ws_url, PANEL_STATE_EXPR)
+        .await
+        .map(|v| v.unwrap_or_else(|| json!({"present": false})))
+}
+
+async fn ack_overlay_save(
+    ws_url: &str,
+    ok: bool,
+    id: &str,
+    updated_at: &str,
+    error_text: &str,
+) -> Result<(), String> {
+    let id_json = serde_json::to_string(id).unwrap_or_else(|_| "\"\"".to_string());
+    let updated_json =
+        serde_json::to_string(updated_at).unwrap_or_else(|_| "\"\"".to_string());
+    let error_json = serde_json::to_string(error_text).unwrap_or_else(|_| "\"\"".to_string());
+    let ok_lit = if ok { "true" } else { "false" };
+    let expression = format!(
+        "(() => {{ const h = document.getElementById('cs2-profile-checker-notes'); if (!h || !h.__cs2pc || typeof h.__cs2pc.applyAck !== 'function') return 'no-panel'; h.__cs2pc.applyAck({ok_lit}, {id_json}, {updated_json}, {error_json}); return 'ack'; }})()"
+    );
+    eval_target(ws_url, &expression).await.map(|_| ())
 }
 
 async fn resolve_note_key(
@@ -237,9 +363,15 @@ pub fn start_monitor(
         // target id -> (profile url, payload signature) for the injected panel.
         let mut injected: HashMap<String, (String, String)> = HashMap::new();
         let mut last_presence_check: HashMap<String, std::time::Instant> = HashMap::new();
+        let mut last_processed_save: HashMap<String, String> = HashMap::new();
         let mut inject_errors: HashMap<String, String> = HashMap::new();
         let mut current: Option<String> = None;
         let mut last_error = String::new();
+        let gsi_port: u16 = std::env::var("GSI_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(3000);
+        let api_base = format!("http://127.0.0.1:{gsi_port}");
 
         loop {
             let mut overlay_present = false;
@@ -324,6 +456,7 @@ pub fn start_monitor(
                 let active_ids: HashSet<String> = profiles.iter().map(|(id, _)| id.clone()).collect();
                 injected.retain(|id, _| active_ids.contains(id));
                 last_presence_check.retain(|id, _| active_ids.contains(id));
+                last_processed_save.retain(|id, _| active_ids.contains(id));
                 inject_errors.retain(|id, _| active_ids.contains(id));
 
                 let now = std::time::Instant::now();
@@ -332,13 +465,13 @@ pub fn start_monitor(
                     let note_owned = notes
                         .get(&key)
                         .or_else(|| raw_profile_identifier(url).and_then(|raw| notes.get(&raw)));
-                    let payload = note_payload(&key, note_owned.as_ref());
+                    let payload = note_payload(&key, note_owned.as_ref(), &api_base);
                     let sig = serde_json::to_string(&payload).unwrap_or_default();
                     let status = (url.clone(), sig);
                     let signature_changed = injected.get(tid) != Some(&status);
                     let due_for_check = last_presence_check
                         .get(tid)
-                        .map(|t| now.duration_since(*t) >= Duration::from_secs(2))
+                        .map(|t| now.duration_since(*t) >= Duration::from_millis(600))
                         .unwrap_or(true);
                     if !signature_changed && !due_for_check {
                         continue;
@@ -356,9 +489,93 @@ pub fn start_monitor(
                     let mut should_inject = signature_changed;
                     if !should_inject {
                         last_presence_check.insert(tid.clone(), now);
-                        match panel_present(&ws).await {
-                            Ok(true) => {}
-                            Ok(false) => should_inject = true,
+                        match panel_state(&ws).await {
+                            Ok(state) => {
+                                let present = state
+                                    .get("present")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                if !present {
+                                    should_inject = true;
+                                } else if let Some(pending) =
+                                    state.get("pending").filter(|v| v.is_object())
+                                {
+                                    let save_id = pending
+                                        .get("id")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    if !save_id.is_empty()
+                                        && last_processed_save.get(tid) != Some(&save_id)
+                                    {
+                                        let text = pending
+                                            .get("text")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("");
+                                        let last_name = pending
+                                            .get("lastName")
+                                            .and_then(|v| v.as_str());
+                                        let history = pending
+                                            .get("namesHistory")
+                                            .and_then(|v| v.as_array())
+                                            .map(|arr| {
+                                                arr.iter()
+                                                    .filter_map(|v| {
+                                                        v.as_str().map(|s| s.to_string())
+                                                    })
+                                                    .collect::<Vec<_>>()
+                                            });
+                                        let pending_key = pending
+                                            .get("steamid")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("");
+                                        let note_key = if !pending_key.is_empty()
+                                            && pending_key.len() <= 64
+                                            && pending_key.chars().all(|c| {
+                                                c.is_ascii_alphanumeric() || c == '_' || c == '-'
+                                            }) {
+                                            pending_key
+                                        } else {
+                                            key.as_str()
+                                        };
+                                        match notes.update_text(
+                                            note_key, text, last_name, history,
+                                        ) {
+                                            Ok(note) => {
+                                                last_processed_save
+                                                    .insert(tid.clone(), save_id.clone());
+                                                let updated_at = note
+                                                    .get("updatedAt")
+                                                    .and_then(|v| v.as_str())
+                                                    .unwrap_or("");
+                                                if let Err(err) = ack_overlay_save(
+                                                    &ws, true, &save_id, updated_at, "",
+                                                )
+                                                .await
+                                                {
+                                                    app_log(format!(
+                                                        "Overlay note ack failed for {url}: {err}"
+                                                    ));
+                                                }
+                                                app_log(format!(
+                                                    "Overlay note saved: {note_key}"
+                                                ));
+                                            }
+                                            Err(err) => {
+                                                last_processed_save
+                                                    .insert(tid.clone(), save_id.clone());
+                                                let _ = ack_overlay_save(
+                                                    &ws, false, &save_id, "", &err,
+                                                )
+                                                .await;
+                                                app_log(format!(
+                                                    "Overlay note save failed for {url}: {err}"
+                                                ));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Err(err) => {
                                 if inject_errors.get(tid) != Some(&err) {
                                     app_log(format!(
@@ -435,6 +652,7 @@ pub fn start_monitor(
                 state.set_current(None);
                 injected.clear();
                 last_presence_check.clear();
+                last_processed_save.clear();
                 inject_errors.clear();
             }
 
