@@ -246,6 +246,7 @@ pub fn run() {
             commands::notes_set,
             commands::notes_remove,
             commands::notes_set_many,
+            commands::notes_record_view,
             commands::get_player_info,
             commands::resolve_steam_id,
             commands::get_steam_nickname,

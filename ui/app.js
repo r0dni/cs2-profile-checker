@@ -145,6 +145,13 @@ const i18n = {
     autoOpenTitle: "Авто-открытие трекеров при вводе ID",
     overlayUnavailable: "Steam Overlay недоступен — трекеры не открыты. Запустите CS2/Steam и откройте оверлей.",
     trackerOpenPartial: "Не удалось открыть часть вкладок в Steam Overlay.",
+    notesTabNotes: "Заметки",
+    notesTabViewed: "Просмотренные",
+    noViewedFound: "Просмотренных профилей пока нет",
+    viewedBadge: "Просмотрен",
+    viewSourceOverlay: "оверлей Steam",
+    viewSourceInput: "ввод ID",
+    viewHistoryTitle: "История просмотров:",
     tagsManagerLabel: "Конструктор быстрых тегов",
     addTagBtn: "Добавить",
     tagNamePlaceholder: "Имя тега...",
@@ -202,6 +209,13 @@ const i18n = {
     autoOpenTitle: "Auto-open trackers on ID input",
     overlayUnavailable: "Steam Overlay is unavailable — trackers were not opened. Start CS2/Steam and open the overlay.",
     trackerOpenPartial: "Some tracker tabs could not be opened in Steam Overlay.",
+    notesTabNotes: "Notes",
+    notesTabViewed: "Viewed",
+    noViewedFound: "No viewed profiles yet",
+    viewedBadge: "Viewed",
+    viewSourceOverlay: "Steam overlay",
+    viewSourceInput: "ID input",
+    viewHistoryTitle: "View history:",
     tagsManagerLabel: "Quick Tags Manager",
     addTagBtn: "Add",
     tagNamePlaceholder: "Tag name...",
@@ -329,6 +343,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const clearInputBtn = document.getElementById('clearInputBtn');
   const errorMsg = document.getElementById('errorMsg');
   const trackerNotice = document.getElementById('trackerNotice');
+  const profileViewInfo = document.getElementById('profileViewInfo');
   const pasteClipboardBtn = document.getElementById('pasteClipboardBtn');
   const tabUrlBtn = document.getElementById('tabUrlBtn');
   const cstrackerBtn = document.getElementById('cstrackerBtn');
@@ -347,6 +362,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const closeModalBtn = document.getElementById('closeModalBtn');
   const modalSearchInput = document.getElementById('modalSearchInput');
   const notesListContainer = document.getElementById('notesListContainer');
+  const notesTabNotesBtn = document.getElementById('notesTabNotesBtn');
+  const notesTabViewedBtn = document.getElementById('notesTabViewedBtn');
 
   // Tabs
   const profileTabBtn = document.getElementById('profileTabBtn');
@@ -474,6 +491,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   let lastAutoOpenedId = null;
   let lastOverlayTrackerId = null;
   let trackerOpenQueue = Promise.resolve();
+  let notesListMode = 'notes';
+  let currentProfileIdentifier = null;
+  let lastRecordedViewKey = null;
+  let lastRecordedViewAt = 0;
   let gsiPollInterval = null;
 
   // Tab switching
@@ -496,6 +517,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function processInputAndLoad(inputVal, triggerOpen = false, source = 'input') {
     const resolvedId = await resolveToSteamID64(inputVal);
     if (resolvedId) {
+      await recordProfileView(resolvedId, source);
       loadNoteForIdentifier(resolvedId);
       if (triggerOpen) {
         triggerAutoOpen(resolvedId, { source });
@@ -750,6 +772,82 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target === settingsModal) settingsModal.classList.add('hidden');
   });
 
+  function formatViewDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString(currentLang === 'en' ? 'en-GB' : 'ru-RU');
+  }
+
+  function viewSourceLabel(source) {
+    const dict = i18n[currentLang] || i18n.ru;
+    if (source === 'overlay') return dict.viewSourceOverlay || 'оверлей Steam';
+    if (source === 'input') return dict.viewSourceInput || 'ввод ID';
+    return source || '';
+  }
+
+  function getEntryViews(entry) {
+    if (!entry || typeof entry !== 'object') return [];
+    return Array.isArray(entry.views) ? entry.views.filter(v => v && typeof v === 'object') : [];
+  }
+
+  function getEntryViewCount(entry) {
+    if (!entry || typeof entry !== 'object') return 0;
+    const count = Number(entry.viewCount);
+    if (Number.isFinite(count) && count > 0) return count;
+    return getEntryViews(entry).length;
+  }
+
+  function renderProfileViewInfo(entry) {
+    if (!profileViewInfo) return;
+    profileViewInfo.innerHTML = '';
+    const views = getEntryViews(entry);
+    const count = getEntryViewCount(entry);
+    const lastAt = (entry && typeof entry === 'object' && entry.lastViewedAt) ||
+      (views.length ? views[views.length - 1].at : '');
+    if (!entry || !count || !lastAt) {
+      profileViewInfo.classList.add('hidden');
+      return;
+    }
+    const dict = i18n[currentLang] || i18n.ru;
+    const badge = document.createElement('span');
+    badge.className = 'pi-badge pi-badge--viewed';
+    let text = `👁 ${dict.viewedBadge || 'Просмотрен'}: ${formatViewDate(lastAt)}`;
+    if (count > 1) text += currentLang === 'en' ? ` (${count}×)` : ` (${count} раз)`;
+    badge.textContent = text;
+    if (views.length) {
+      const lines = views.map(v => `${formatViewDate(v.at)} — ${viewSourceLabel(v.source)}`);
+      badge.title = `${dict.viewHistoryTitle || 'История просмотров:'}\n${lines.join('\n')}`;
+    }
+    profileViewInfo.appendChild(badge);
+    profileViewInfo.classList.remove('hidden');
+  }
+
+  function clearProfileViewInfo() {
+    if (!profileViewInfo) return;
+    profileViewInfo.innerHTML = '';
+    profileViewInfo.classList.add('hidden');
+  }
+
+  async function recordProfileView(identifier, source) {
+    if (!identifier || !/^\d{17}$/.test(identifier)) return null;
+    if (!window.CS2 || !window.CS2.notesRecordView) return null;
+    const now = Date.now();
+    if (lastRecordedViewKey === identifier && now - lastRecordedViewAt < 3000) return null;
+    lastRecordedViewKey = identifier;
+    lastRecordedViewAt = now;
+    try {
+      const updated = await window.CS2.notesRecordView(identifier, source);
+      if (updated && currentProfileIdentifier === identifier) {
+        renderProfileViewInfo(updated);
+      }
+      return updated;
+    } catch (e) {
+      console.error('notesRecordView failed:', e);
+      return null;
+    }
+  }
+
   let trackerNoticeTimer = null;
   function hideTrackerNotice() {
     if (trackerNotice) trackerNotice.classList.add('hidden');
@@ -901,12 +999,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   async function loadNoteForIdentifier(identifier) {
+    currentProfileIdentifier = identifier || null;
     if (!identifier) {
       playerNote.value = '';
       noteStatus.textContent = '';
       // Clear profile-tab player-info badges
       const piBadgesProfile = document.getElementById('profilePiBadges');
       if (piBadgesProfile) piBadgesProfile.innerHTML = '';
+      clearProfileViewInfo();
       return;
     }
     let result = {};
@@ -928,6 +1028,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         currentLastName = val.lastName || '';
         history = Array.isArray(val.namesHistory) ? val.namesHistory : [];
       }
+      renderProfileViewInfo(val);
 
       playerNote.value = currentText;
       if (currentText.trim()) {
@@ -957,7 +1058,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
           if (fetchedName) {
             if (!history.includes(fetchedName)) history.push(fetchedName);
+            const baseObj = (val && typeof val === 'object') ? { ...val } : {};
             const updatedObj = {
+              ...baseObj,
               text: currentText,
               lastName: fetchedName,
               namesHistory: history,
@@ -979,6 +1082,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     playerNote.value = '';
     noteStatus.textContent = '';
     lastAutoOpenedId = null;
+    currentProfileIdentifier = null;
+    lastRecordedViewKey = null;
+    lastRecordedViewAt = 0;
+    clearProfileViewInfo();
     hideTrackerNotice();
     profileInput.focus();
   });
@@ -1012,7 +1119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       profileInput.value = url;
       errorMsg.classList.add('hidden');
       profileInput.classList.remove('error');
-      await processInputAndLoad(url, true);
+      await processInputAndLoad(url, true, 'overlay');
     } else {
       alert(dict.notSteamTab);
     }
@@ -1071,6 +1178,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const val = profileInput.value;
     const identifier = await resolveToSteamID64(val);
+    if (identifier && /^\d{17}$/.test(identifier)) {
+      await recordProfileView(identifier, 'input');
+    }
     loadNoteForIdentifier(identifier);
     
     if (identifier && (/^\d{17}$/.test(identifier) || val.includes('steamcommunity.com'))) {
@@ -1128,7 +1238,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           history.push(lastN);
         }
 
+        const baseObj = (oldVal && typeof oldVal === 'object') ? { ...oldVal } : {};
         const noteObj = {
+          ...baseObj,
           text: noteText,
           lastName: lastN,
           namesHistory: history,
@@ -1159,9 +1271,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     try {
-      await window.CS2.notesRemove(identifier);
+      let existing = {};
+      try {
+        existing = await window.CS2.notesGet(identifier);
+      } catch (e) {
+        console.error('notesGet failed:', e);
+      }
+      const entry = existing && existing[identifier];
+      const hasViews = entry && typeof entry === 'object' &&
+        (getEntryViewCount(entry) > 0 || getEntryViews(entry).length > 0);
+      if (hasViews) {
+        const updated = { ...entry, text: '', updatedAt: new Date().toISOString() };
+        await window.CS2.notesSet(identifier, updated);
+        if (currentProfileIdentifier === identifier) renderProfileViewInfo(updated);
+      } else {
+        await window.CS2.notesRemove(identifier);
+      }
     } catch (e) {
-      console.error('notesRemove failed:', e);
+      console.error('Deleting note failed:', e);
     }
     playerNote.value = '';
     playerNote.classList.remove('expanded');
@@ -1245,81 +1372,136 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) {
       console.error('notesGetAll failed:', e);
     }
-    {
-      const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
-      const keys = Object.keys(items).filter(k => !excludeKeys.includes(k));
-      const query = filterQuery.toLowerCase();
 
-      const filteredKeys = keys.filter(key => {
-        const val = items[key];
-        const noteText = (typeof val === 'object' && val !== null) ? (val.text || '') : (val || '');
-        const lastName = (typeof val === 'object' && val !== null) ? (val.lastName || '') : '';
-        const historyArr = (typeof val === 'object' && val !== null && Array.isArray(val.namesHistory)) ? val.namesHistory : [];
-        const historyStr = historyArr.join(' ').toLowerCase();
-
-        return key.toLowerCase().includes(query) || 
-               noteText.toLowerCase().includes(query) || 
-               lastName.toLowerCase().includes(query) || 
-               historyStr.includes(query);
-      });
-
-      if (filteredKeys.length === 0) {
-        notesListContainer.innerHTML = `<div class="no-notes">${dict.noNotesFound}</div>`;
-        return;
-      }
-
-      filteredKeys.forEach(key => {
+    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+    const query = filterQuery.trim().toLowerCase();
+    const entries = Object.keys(items)
+      .filter(k => !excludeKeys.includes(k))
+      .map(key => {
         const rawItem = items[key];
         let noteText = '';
         let lastName = '';
         let history = [];
-
+        let views = [];
+        let viewCount = 0;
+        let lastViewedAt = '';
         if (typeof rawItem === 'string') {
           noteText = rawItem;
         } else if (rawItem && typeof rawItem === 'object') {
           noteText = rawItem.text || '';
           lastName = rawItem.lastName || '';
           history = Array.isArray(rawItem.namesHistory) ? rawItem.namesHistory : [];
+          views = getEntryViews(rawItem);
+          viewCount = getEntryViewCount(rawItem);
+          lastViewedAt = rawItem.lastViewedAt || (views.length ? views[views.length - 1].at : '');
         }
+        return { key, rawItem, noteText, lastName, history, views, viewCount, lastViewedAt };
+      })
+      .filter(entry => notesListMode === 'viewed'
+        ? (entry.viewCount > 0 || entry.views.length > 0)
+        : entry.noteText.trim().length > 0)
+      .filter(entry => {
+        if (!query) return true;
+        return entry.key.toLowerCase().includes(query) ||
+          entry.noteText.toLowerCase().includes(query) ||
+          entry.lastName.toLowerCase().includes(query) ||
+          entry.history.join(' ').toLowerCase().includes(query);
+      });
 
-        const itemEl = document.createElement('div');
-        itemEl.className = 'note-item';
+    if (notesListMode === 'viewed') {
+      entries.sort((a, b) => String(b.lastViewedAt || '').localeCompare(String(a.lastViewedAt || '')));
+    }
 
-        const idDiv = document.createElement('div');
-        idDiv.className = 'note-item-id';
-        idDiv.style.cssText = 'color: #ff9900; font-weight: bold;';
-        idDiv.textContent = key;
+    if (entries.length === 0) {
+      const emptyText = notesListMode === 'viewed'
+        ? (dict.noViewedFound || 'Просмотренных профилей пока нет')
+        : dict.noNotesFound;
+      notesListContainer.innerHTML = `<div class="no-notes">${emptyText}</div>`;
+      return;
+    }
 
-        if (lastName) {
-          const nameSpan = document.createElement('span');
-          nameSpan.style.cssText = 'color: #4cd137; font-weight: bold; margin-left: 6px;';
-          nameSpan.textContent = `(${lastName})`;
-          idDiv.appendChild(nameSpan);
-        }
-        itemEl.appendChild(idDiv);
+    entries.forEach(entry => {
+      const { key, noteText, lastName, history, views, viewCount, lastViewedAt } = entry;
+      const itemEl = document.createElement('div');
+      itemEl.className = 'note-item';
 
+      const idDiv = document.createElement('div');
+      idDiv.className = 'note-item-id';
+      idDiv.style.cssText = 'color: #ff9900; font-weight: bold;';
+      idDiv.textContent = key;
+
+      if (lastName) {
+        const nameSpan = document.createElement('span');
+        nameSpan.style.cssText = 'color: #4cd137; font-weight: bold; margin-left: 6px;';
+        nameSpan.textContent = `(${lastName})`;
+        idDiv.appendChild(nameSpan);
+      }
+      itemEl.appendChild(idDiv);
+
+      if (noteText.trim()) {
         const textDiv = document.createElement('div');
         textDiv.className = 'note-item-text';
         textDiv.style.cssText = 'color: #ddd; margin-top: 2px;';
         textDiv.textContent = noteText;
         itemEl.appendChild(textDiv);
+      }
 
-        if (history.length > 1) {
-          const akaDiv = document.createElement('div');
-          akaDiv.className = 'note-item-aka';
-          akaDiv.style.cssText = 'font-size: 10px; color: #aaa; margin-top: 3px;';
-          akaDiv.textContent = `📜 AKA: ${history.join(' ➔ ')}`;
-          itemEl.appendChild(akaDiv);
+      if (history.length > 1) {
+        const akaDiv = document.createElement('div');
+        akaDiv.className = 'note-item-aka';
+        akaDiv.style.cssText = 'font-size: 10px; color: #aaa; margin-top: 3px;';
+        akaDiv.textContent = `📜 AKA: ${history.join(' ➔ ')}`;
+        itemEl.appendChild(akaDiv);
+      }
+
+      if (viewCount > 0) {
+        const summaryDiv = document.createElement('div');
+        summaryDiv.className = 'note-item-view-summary';
+        let summary = `👁 ${dict.viewedBadge || 'Просмотрен'}: ${formatViewDate(lastViewedAt)}`;
+        if (viewCount > 1) summary += currentLang === 'en' ? ` (${viewCount}×)` : ` (${viewCount} раз)`;
+        summaryDiv.textContent = summary;
+        itemEl.appendChild(summaryDiv);
+        if (notesListMode === 'viewed' && views.length) {
+          const viewsDiv = document.createElement('div');
+          viewsDiv.className = 'note-item-views';
+          views.slice().reverse().forEach(v => {
+            const line = document.createElement('div');
+            line.className = 'view-line';
+            line.textContent = `${formatViewDate(v.at)} — ${viewSourceLabel(v.source)}`;
+            viewsDiv.appendChild(line);
+          });
+          itemEl.appendChild(viewsDiv);
         }
-        itemEl.addEventListener('click', () => {
-          profileInput.value = key;
-          loadNoteForIdentifier(key);
-          triggerAutoOpen(key);
-          allNotesModal.classList.add('hidden');
-        });
-        notesListContainer.appendChild(itemEl);
+      }
+
+      itemEl.addEventListener('click', async () => {
+        profileInput.value = key;
+        await recordProfileView(key, 'input');
+        loadNoteForIdentifier(key);
+        triggerAutoOpen(key);
+        allNotesModal.classList.add('hidden');
       });
-    }
+      notesListContainer.appendChild(itemEl);
+    });
+  }
+
+  function setNotesTabMode(mode) {
+    notesListMode = mode === 'viewed' ? 'viewed' : 'notes';
+    if (notesTabNotesBtn) notesTabNotesBtn.classList.toggle('active', notesListMode === 'notes');
+    if (notesTabViewedBtn) notesTabViewedBtn.classList.toggle('active', notesListMode === 'viewed');
+  }
+
+  if (notesTabNotesBtn) {
+    notesTabNotesBtn.addEventListener('click', () => {
+      setNotesTabMode('notes');
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesTabViewedBtn) {
+    notesTabViewedBtn.addEventListener('click', () => {
+      setNotesTabMode('viewed');
+      renderNotesList(modalSearchInput.value);
+    });
   }
 
   viewAllNotesBtn.addEventListener('click', () => {
@@ -1501,7 +1683,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
               if (currentName && !history.includes(currentName)) {
                 history.push(currentName);
+                const baseObj = (oldData && typeof oldData === 'object') ? { ...oldData } : {};
                 const noteObjUpdated = {
+                  ...baseObj,
                   text: existingText,
                   lastName: currentName,
                   namesHistory: history,
@@ -1687,7 +1871,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.8.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.9.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

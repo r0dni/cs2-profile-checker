@@ -55,6 +55,18 @@ pub fn notes_set_many(state: State<'_, AppState>, notes: Value) -> Result<(), St
 }
 
 #[tauri::command]
+pub fn notes_record_view(
+    state: State<'_, AppState>,
+    steamid: String,
+    source: String,
+) -> Result<Value, String> {
+    if !is_steamid64(&steamid) {
+        return Err("Invalid steamid".to_string());
+    }
+    state.notes.record_view(&steamid, &source)
+}
+
+#[tauri::command]
 pub async fn get_player_info(
     state: State<'_, AppState>,
     steamid: String,

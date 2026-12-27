@@ -64,7 +64,7 @@ impl NotesStore {
     }
 
     /// Update only the note text (called from the Steam overlay panel), preserving
-    /// nickname history and refreshing `updatedAt`.
+    /// nickname history, view history and refreshing `updatedAt`.
     pub fn update_text(
         &self,
         key: &str,
@@ -73,21 +73,29 @@ impl NotesStore {
         history: Option<Vec<String>>,
     ) -> Result<Value, String> {
         let existing = self.get(key);
-        let mut nickname = String::new();
-        let mut names: Vec<String> = Vec::new();
-        if let Some(Value::Object(obj)) = existing {
-            nickname = obj
-                .get("lastName")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if let Some(arr) = obj.get("namesHistory").and_then(|v| v.as_array()) {
-                names = arr
-                    .iter()
-                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                    .collect();
+        let mut obj = match existing {
+            Some(Value::Object(map)) => map,
+            Some(Value::String(s)) => {
+                let mut map = Map::new();
+                map.insert("text".to_string(), Value::String(s));
+                map
             }
-        }
+            _ => Map::new(),
+        };
+        let mut nickname = obj
+            .get("lastName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut names: Vec<String> = obj
+            .get("namesHistory")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
         if let Some(name) = last_name {
             let name = name.trim();
             if !name.is_empty() {
@@ -105,14 +113,54 @@ impl NotesStore {
         if !nickname.is_empty() && !names.iter().any(|n| n == &nickname) {
             names.push(nickname.clone());
         }
-        let note = json!({
-            "text": text,
-            "lastName": nickname,
-            "namesHistory": names,
-            "updatedAt": crate::util::iso_now(),
-        });
+        obj.insert("text".to_string(), Value::String(text.to_string()));
+        obj.insert("lastName".to_string(), Value::String(nickname));
+        obj.insert(
+            "namesHistory".to_string(),
+            Value::Array(names.into_iter().map(Value::String).collect()),
+        );
+        obj.insert("updatedAt".to_string(), Value::String(crate::util::iso_now()));
+        let note = Value::Object(obj);
         self.set(key.to_string(), note.clone())?;
         Ok(note)
+    }
+
+    /// Append a profile view event (full history with date and source) to the
+    /// player's record, preserving note text/nickname fields.
+    pub fn record_view(&self, key: &str, source: &str) -> Result<Value, String> {
+        if source != "overlay" && source != "input" {
+            return Err("Invalid view source".to_string());
+        }
+        let existing = self.get(key);
+        let mut obj = match existing {
+            Some(Value::Object(map)) => map,
+            Some(Value::String(s)) => {
+                let mut map = Map::new();
+                map.insert("text".to_string(), Value::String(s));
+                map
+            }
+            _ => Map::new(),
+        };
+        let now = crate::util::iso_now();
+        let mut views: Vec<Value> = obj
+            .get("views")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        views.push(json!({ "at": now, "source": source }));
+        let first_viewed = obj
+            .get("firstViewedAt")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| now.clone());
+        obj.insert("views".to_string(), Value::Array(views.clone()));
+        obj.insert("viewCount".to_string(), json!(views.len()));
+        obj.insert("firstViewedAt".to_string(), Value::String(first_viewed));
+        obj.insert("lastViewedAt".to_string(), Value::String(now));
+        let record = Value::Object(obj);
+        self.set(key.to_string(), record.clone())?;
+        Ok(record)
     }
 
     fn persist(&self) -> Result<(), String> {

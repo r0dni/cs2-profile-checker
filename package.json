@@ -1,6 +1,6 @@
 {
   "name": "cs2-profile-checker",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "CS2 Profile Checker desktop app (Tauri + Rust GSI server) and legacy Chrome extension",
   "main": "popup.js",
   "scripts": {

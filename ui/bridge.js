@@ -208,6 +208,11 @@
       });
     },
 
+    async notesRecordView(steamid, source) {
+      if (isTauri) return await invoke('notes_record_view', { steamid, source });
+      return null;
+    },
+
     // One-time migration of notes saved by older builds in localStorage (WebView2)
     // into the Rust JSON store (`notes.json`).
     async migrateLegacyNotes() {

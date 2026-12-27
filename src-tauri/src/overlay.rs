@@ -63,6 +63,9 @@ fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
     let mut nickname = String::new();
     let mut history: Vec<String> = Vec::new();
     let mut updated_at = String::new();
+    let mut first_viewed_at = String::new();
+    let mut last_viewed_at = String::new();
+    let mut view_count: u64 = 0;
     match note {
         Some(Value::String(s)) => text = s.clone(),
         Some(Value::Object(obj)) => {
@@ -87,6 +90,25 @@ fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            first_viewed_at = obj
+                .get("firstViewedAt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            last_viewed_at = obj
+                .get("lastViewedAt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            view_count = obj
+                .get("viewCount")
+                .and_then(|v| v.as_u64())
+                .or_else(|| {
+                    obj.get("views")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| arr.len() as u64)
+                })
+                .unwrap_or(0);
         }
         _ => {}
     }
@@ -97,6 +119,9 @@ fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
         "text": text,
         "history": history,
         "updatedAt": updated_at,
+        "firstViewedAt": first_viewed_at,
+        "lastViewedAt": last_viewed_at,
+        "viewCount": view_count,
         "hasNote": has_note,
         "apiBase": api_base
     })
@@ -255,6 +280,12 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
     function renderMeta() {
       const cur = host.__cs2pc.payload;
       let meta = '';
+      if (cur.viewCount > 0 && cur.lastViewedAt) {
+        const vd = new Date(cur.lastViewedAt);
+        if (!isNaN(vd.getTime())) {
+          meta += '👁 просмотрен ' + vd.toLocaleString('ru-RU') + (cur.viewCount > 1 ? ' (' + cur.viewCount + ' раз) ' : ' ');
+        }
+      }
       if (cur.history && cur.history.length > 1) meta += 'AKA: ' + cur.history.join(' → ') + '  ';
       if (cur.updatedAt) {
         const d = new Date(cur.updatedAt);
