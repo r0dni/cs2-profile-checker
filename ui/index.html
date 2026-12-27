@@ -185,10 +185,23 @@
               <input type="password" id="faceitApiKeyInput" placeholder="Bearer API Key..." autocomplete="off">
               <button type="button" id="toggleFaceitKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
             </div>
+            <div class="api-key-help" data-i18n="faceitKeyHelp">Даёт FACEIT-бейдж: уровень, ELO и winrate. Без ключа FACEIT не запрашивается.</div>
+            <div class="api-key-row">
+              <button type="button" id="faceitCheckBtn" class="api-key-check-btn" data-i18n="checkKeyBtn">Проверить</button>
+              <button type="button" class="api-key-link-btn" data-url="https://developers.faceit.com/" data-i18n="getKeyLinkBtn">Где получить ключ</button>
+              <span id="faceitKeyStatus" class="api-key-status"></span>
+            </div>
+
             <label class="api-key-label" for="steamApiKeyInput">Steam Web API Key</label>
             <div class="input-password-row">
               <input type="password" id="steamApiKeyInput" placeholder="Steam Web API Key..." autocomplete="off">
               <button type="button" id="toggleSteamKeyBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <div class="api-key-help" data-i18n="steamKeyHelp">Даёт детальные баны (VAC/Game Ban) и часы CS2. Без ключа часы CS2 будут «н/д».</div>
+            <div class="api-key-row">
+              <button type="button" id="steamCheckBtn" class="api-key-check-btn" data-i18n="checkKeyBtn">Проверить</button>
+              <button type="button" class="api-key-link-btn" data-url="https://steamcommunity.com/dev/apikey" data-i18n="getKeyLinkBtn">Где получить ключ</button>
+              <span id="steamKeyStatus" class="api-key-status"></span>
             </div>
             <div id="apiKeysStatus" class="api-keys-status"></div>
           </div>

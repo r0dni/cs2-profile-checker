@@ -177,6 +177,33 @@
       return null;
     },
 
+    async getCustomTags() {
+      if (isTauri) {
+        try {
+          return await invoke('get_custom_tags');
+        } catch (err) {
+          console.error('get_custom_tags failed:', err);
+          return null;
+        }
+      }
+      return null;
+    },
+
+    async setCustomTags(tags) {
+      if (isTauri) return await invoke('set_custom_tags', { tags: Array.isArray(tags) ? tags : [] });
+      return null;
+    },
+
+    async checkApiKey(kind, key) {
+      if (isTauri) {
+        return await invoke('check_api_key', {
+          kind: String(kind || ''),
+          key: String(key || '')
+        });
+      }
+      return null;
+    },
+
     async notesGetAll() {
       return await notesGetAllInternal();
     },

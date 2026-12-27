@@ -4,6 +4,7 @@ mod gsi;
 mod notes;
 mod overlay;
 mod player_info;
+mod tags;
 mod util;
 
 use std::sync::Arc;
@@ -17,6 +18,7 @@ pub struct AppState {
     pub player_info: Arc<player_info::PlayerInfoService>,
     pub overlay: Arc<overlay::OverlayState>,
     pub notes: Arc<notes::NotesStore>,
+    pub tags: Arc<tags::TagsStore>,
 }
 
 pub fn position_window_on_secondary_monitor(window: &tauri::WebviewWindow) {
@@ -123,6 +125,7 @@ pub fn run() {
 
     let player_info = Arc::new(player_info::PlayerInfoService::new());
     let notes_store = Arc::new(notes::NotesStore::new());
+    let tags_store = Arc::new(tags::TagsStore::new());
     let gsi_state = Arc::new(gsi::GsiState::new(
         gsi_token,
         player_info.clone(),
@@ -133,6 +136,7 @@ pub fn run() {
     let gsi_for_setup = gsi_state.clone();
     let overlay_for_setup = overlay_state.clone();
     let notes_for_setup = notes_store.clone();
+    let tags_for_setup = tags_store.clone();
     let player_info_for_setup = player_info.clone();
 
     tauri::Builder::default()
@@ -158,6 +162,7 @@ pub fn run() {
             player_info,
             overlay: overlay_state,
             notes: notes_store,
+            tags: tags_store,
         })
         .setup(move |app| {
             gsi::spawn_server(gsi_for_setup.clone(), gsi_port);
@@ -165,6 +170,7 @@ pub fn run() {
                 app.handle().clone(),
                 overlay_for_setup.clone(),
                 notes_for_setup.clone(),
+                tags_for_setup.clone(),
                 player_info_for_setup.clone(),
             );
 
@@ -247,6 +253,9 @@ pub fn run() {
             commands::notes_remove,
             commands::notes_set_many,
             commands::notes_record_view,
+            commands::get_custom_tags,
+            commands::set_custom_tags,
+            commands::check_api_key,
             commands::get_player_info,
             commands::resolve_steam_id,
             commands::get_steam_nickname,

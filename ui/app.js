@@ -185,6 +185,15 @@ const i18n = {
     gsiInstallPathLabel: "Путь установки:",
     apiKeysTitle: "API-ключи (опционально)",
     apiKeySaved: "Сохранено",
+    faceitKeyHelp: "Даёт FACEIT-бейдж: уровень, ELO и winrate. Без ключа FACEIT не запрашивается.",
+    steamKeyHelp: "Даёт детальные баны (VAC/Game Ban) и часы CS2. Без ключа часы CS2 будут «н/д».",
+    checkKeyBtn: "Проверить",
+    getKeyLinkBtn: "Где получить ключ",
+    keyChecking: "Проверка...",
+    keyEmpty: "Сначала вставьте ключ",
+    keyValid: "Ключ работает",
+    keyInvalid: "Ключ не принят",
+    keyCheckFailed: "Проверка недоступна",
     recentBtn: "👥 Недавние"
   },
   en: {
@@ -249,6 +258,15 @@ const i18n = {
     gsiInstallPathLabel: "Install path:",
     apiKeysTitle: "API Keys (optional)",
     apiKeySaved: "Saved",
+    faceitKeyHelp: "Enables the FACEIT badge: level, ELO and win rate. Without a key FACEIT is not queried.",
+    steamKeyHelp: "Enables detailed bans (VAC/Game Ban) and CS2 hours. Without a key CS2 hours show as N/A.",
+    checkKeyBtn: "Check",
+    getKeyLinkBtn: "Where to get a key",
+    keyChecking: "Checking...",
+    keyEmpty: "Paste a key first",
+    keyValid: "Key works",
+    keyInvalid: "Key not accepted",
+    keyCheckFailed: "Check unavailable",
     recentBtn: "👥 Recent"
   }
 };
@@ -477,6 +495,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const steamApiKeyInput = document.getElementById('steamApiKeyInput');
   const toggleSteamKeyBtn = document.getElementById('toggleSteamKeyBtn');
   const apiKeysStatus = document.getElementById('apiKeysStatus');
+  const faceitCheckBtn = document.getElementById('faceitCheckBtn');
+  const steamCheckBtn = document.getElementById('steamCheckBtn');
+  const faceitKeyStatus = document.getElementById('faceitKeyStatus');
+  const steamKeyStatus = document.getElementById('steamKeyStatus');
 
   const customTagsList = document.getElementById('customTagsList');
   const newTagName = document.getElementById('newTagName');
@@ -559,6 +581,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
     if (res.auto_open_trackers) autoOpenSettings = { ...autoOpenSettings, ...res.auto_open_trackers };
     if (res.custom_tags && Array.isArray(res.custom_tags)) customTags = res.custom_tags;
+    if (!Array.isArray(res.custom_tags) && window.CS2 && window.CS2.getCustomTags) {
+      try {
+        const backendTags = await window.CS2.getCustomTags();
+        if (Array.isArray(backendTags) && backendTags.length) customTags = backendTags;
+      } catch (e) {
+        console.error('getCustomTags failed:', e);
+      }
+    }
 
     langSelect.value = currentLang;
     autoPasteCheckbox.checked = autoPasteEnabled;
@@ -581,6 +611,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyI18n(currentLang);
     renderQuickTags();
     renderCustomTagsSettings();
+    await syncCustomTagsToBackend();
     await initAutostartControl();
 
     if (autoPasteEnabled) {
@@ -763,6 +794,63 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  async function checkApiKey(kind, inputEl, buttonEl, statusEl) {
+    if (!inputEl || !buttonEl || !statusEl) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    statusEl.style.color = '';
+    const key = (inputEl.value || '').trim();
+    if (!key) {
+      statusEl.textContent = dict.keyEmpty || 'Сначала вставьте ключ';
+      statusEl.style.color = '#ff6b6b';
+      return;
+    }
+    if (!window.CS2 || !window.CS2.checkApiKey) {
+      statusEl.textContent = dict.keyCheckFailed || 'Проверка недоступна';
+      statusEl.style.color = '#ff6b6b';
+      return;
+    }
+    buttonEl.disabled = true;
+    statusEl.textContent = dict.keyChecking || 'Проверка...';
+    try {
+      const res = await window.CS2.checkApiKey(kind, key);
+      if (res && res.ok) {
+        statusEl.textContent = `✓ ${res.message || dict.keyValid || 'Ключ работает'}`;
+        statusEl.style.color = '#4cd137';
+      } else {
+        const detail = res && res.message ? ` (${res.message})` : '';
+        statusEl.textContent = `${dict.keyInvalid || 'Ключ не принят'}${detail}`;
+        statusEl.style.color = '#ff6b6b';
+      }
+    } catch (err) {
+      console.error('checkApiKey failed:', err);
+      statusEl.textContent = `${dict.keyCheckFailed || 'Проверка недоступна'}${err ? ` (${err})` : ''}`;
+      statusEl.style.color = '#ff6b6b';
+    } finally {
+      buttonEl.disabled = false;
+    }
+  }
+
+  if (faceitCheckBtn) {
+    faceitCheckBtn.addEventListener('click', () => {
+      checkApiKey('faceit', faceitApiKeyInput, faceitCheckBtn, faceitKeyStatus);
+    });
+  }
+  if (steamCheckBtn) {
+    steamCheckBtn.addEventListener('click', () => {
+      checkApiKey('steam', steamApiKeyInput, steamCheckBtn, steamKeyStatus);
+    });
+  }
+  if (settingsModal) {
+    settingsModal.querySelectorAll('.api-key-link-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const url = btn.getAttribute('data-url');
+        if (url && window.CS2 && window.CS2.openExternal) {
+          window.CS2.openExternal(url);
+        }
+      });
+    });
+  }
+
   settingsBtn.addEventListener('click', () => {
     settingsModal.classList.remove('hidden');
     initAutostartControl();
@@ -928,6 +1016,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     openTrackerUrlsInOverlay(urls);
   }
 
+  async function syncCustomTagsToBackend() {
+    if (!window.CS2 || !window.CS2.setCustomTags) return;
+    try {
+      await window.CS2.setCustomTags(customTags);
+    } catch (e) {
+      console.error('setCustomTags failed:', e);
+    }
+  }
+
   function renderQuickTags() {
     tagsContainer.innerHTML = '';
     customTags.forEach(tag => {
@@ -975,6 +1072,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         storage.set({ custom_tags: customTags }, () => {
           renderQuickTags();
           renderCustomTagsSettings();
+          syncCustomTagsToBackend();
         });
       });
     });
@@ -1871,7 +1969,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.9.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.10.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

@@ -1421,6 +1421,54 @@ body.detached #app {
   margin-top: 2px;
 }
 
+.api-key-help {
+  font-size: 10px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.api-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+
+.api-key-check-btn,
+.api-key-link-btn {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.api-key-check-btn:hover,
+.api-key-link-btn:hover {
+  border-color: var(--accent-orange);
+  color: var(--accent-orange);
+}
+
+.api-key-check-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.api-key-link-btn {
+  color: var(--accent-orange);
+}
+
+.api-key-status {
+  font-size: 10px;
+  color: var(--text-secondary);
+  flex: 1;
+  min-width: 60px;
+}
+
 .input-password-row {
   display: flex;
   gap: 6px;

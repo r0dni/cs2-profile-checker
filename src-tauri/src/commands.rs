@@ -67,6 +67,74 @@ pub fn notes_record_view(
 }
 
 #[tauri::command]
+pub fn get_custom_tags(state: State<'_, AppState>) -> Value {
+    state.tags.list()
+}
+
+#[tauri::command]
+pub fn set_custom_tags(state: State<'_, AppState>, tags: Vec<Value>) -> Result<Value, String> {
+    state.tags.set(tags)
+}
+
+/// Validate an optional API key against the provider using a lightweight request.
+/// Keys are never logged; only a short status/error code is returned to the UI.
+#[tauri::command]
+pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Ok(json!({ "ok": false, "message": "empty key" }));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .user_agent("CS2ProfileChecker/1.10")
+        .build()
+        .map_err(|e| e.to_string())?;
+    match kind.as_str() {
+        "faceit" => {
+            let resp = client
+                .get("https://open.faceit.com/data/v4/games?offset=0&limit=1")
+                .header("Authorization", format!("Bearer {key}"))
+                .header("Accept", "application/json")
+                .send()
+                .await
+                .map_err(|e| format!("network error: {e}"))?;
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(json!({ "ok": true, "message": "FACEIT Data API" }));
+            }
+            let body = resp.text().await.unwrap_or_default();
+            let detail = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    v.get("error")
+                        .and_then(|e| e.as_str())
+                        .map(|s| s.to_string())
+                })
+                .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+            Ok(json!({ "ok": false, "message": detail }))
+        }
+        "steam" => {
+            let resp = client
+                .get("https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/")
+                .query(&[
+                    ("key", key.as_str()),
+                    ("steamids", "76561197960435530"),
+                ])
+                .send()
+                .await
+                .map_err(|e| format!("network error: {e}"))?;
+            let status = resp.status();
+            if status.is_success() {
+                Ok(json!({ "ok": true, "message": "Steam Web API" }))
+            } else {
+                Ok(json!({ "ok": false, "message": format!("HTTP {}", status.as_u16()) }))
+            }
+        }
+        _ => Err("Unknown key kind".to_string()),
+    }
+}
+
+#[tauri::command]
 pub async fn get_player_info(
     state: State<'_, AppState>,
     steamid: String,

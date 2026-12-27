@@ -1,6 +1,7 @@
 use crate::cdp::{cdp_commands, fetch_cef_targets, target_ws};
 use crate::notes::NotesStore;
 use crate::player_info::PlayerInfoService;
+use crate::tags::TagsStore;
 use crate::util::app_log;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -58,7 +59,12 @@ fn raw_profile_identifier(url: &str) -> Option<String> {
     }
 }
 
-fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
+fn note_payload(
+    steamid: &str,
+    note: Option<&Value>,
+    api_base: &str,
+    tags: &Value,
+) -> Value {
     let mut text = String::new();
     let mut nickname = String::new();
     let mut history: Vec<String> = Vec::new();
@@ -122,6 +128,7 @@ fn note_payload(steamid: &str, note: Option<&Value>, api_base: &str) -> Value {
         "firstViewedAt": first_viewed_at,
         "lastViewedAt": last_viewed_at,
         "viewCount": view_count,
+        "tags": tags,
         "hasNote": has_note,
         "apiBase": api_base
     })
@@ -133,7 +140,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
-    if (host && (host.dataset.panelVersion !== '2' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note'))) {
+    if (host && (host.dataset.panelVersion !== '3' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
       host.remove();
       host = null;
     }
@@ -153,6 +160,14 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         .body { padding:9px 11px 11px; }
         .card.collapsed .body { display:none; }
         .name { color:#4cd137; font-weight:600; font-size:12px; margin-bottom:5px; word-break:break-word; }
+        .tags { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+        .tags:empty { display:none; }
+        .tag { border:1px solid transparent; border-radius:4px; padding:2px 7px; font-size:10.5px; font-weight:700; cursor:pointer; background:#2a2c3d; color:#cfd3e0; }
+        .tag:hover { filter:brightness(1.15); }
+        .tag[data-color="danger"] { background:rgba(239,68,68,.15); border-color:rgba(239,68,68,.45); color:#f87171; }
+        .tag[data-color="warning"] { background:rgba(245,158,11,.15); border-color:rgba(245,158,11,.45); color:#fbbf24; }
+        .tag[data-color="success"] { background:rgba(16,185,129,.12); border-color:rgba(16,185,129,.35); color:#34d399; }
+        .tag[data-color="info"] { background:rgba(14,165,233,.1); border-color:rgba(14,165,233,.3); color:#38bdf8; }
         textarea.note { width:100%; min-height:64px; max-height:200px; box-sizing:border-box; resize:vertical; background:#151620; color:#f0f0f0; border:1px solid #3a3d52; border-radius:5px; padding:6px 8px; font-family:inherit; font-size:12.5px; line-height:1.4; outline:none; }
         textarea.note:focus { border-color:#ff9900; }
         textarea.note::placeholder { color:#7d7f90; font-style:italic; }
@@ -171,6 +186,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         </div>
         <div class="body">
           <div class="name"></div>
+          <div class="tags"></div>
           <textarea class="note" spellcheck="false" placeholder="Заметок нет — можно написать..."></textarea>
           <div class="row">
             <button class="save" type="button" data-act="save">Сохранить</button>
@@ -195,7 +211,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       const saveBtn = shadow.querySelector('[data-act="save"]');
       const statusEl = shadow.querySelector('.status');
       host.__cs2pc = { payload: P, dirty: false, saving: false };
-      host.dataset.panelVersion = '2';
+      host.dataset.panelVersion = '3';
       noteEl.addEventListener('input', () => {
         host.__cs2pc.dirty = true;
         statusEl.className = 'status';
@@ -272,10 +288,31 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
     const nameEl = shadow.querySelector('.name');
     const noteEl = shadow.querySelector('textarea.note');
     const metaEl = shadow.querySelector('.meta');
+    const tagsEl = shadow.querySelector('.tags');
     nameEl.textContent = (P.nickname ? P.nickname + ' · ' : '') + P.steamid;
     if (!st.dirty && shadow.activeElement !== noteEl) {
       noteEl.value = P.text || '';
     }
+    function renderTags() {
+      tagsEl.innerHTML = '';
+      const list = Array.isArray(st.payload.tags) ? st.payload.tags : [];
+      list.forEach(tag => {
+        if (!tag || !tag.name) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tag';
+        btn.setAttribute('data-color', tag.color || 'info');
+        btn.textContent = tag.name;
+        btn.addEventListener('click', () => {
+          const current = noteEl.value.trim();
+          noteEl.value = current ? current + ', ' + tag.name : tag.name;
+          noteEl.dispatchEvent(new Event('input', { bubbles: true }));
+          noteEl.focus();
+        });
+        tagsEl.appendChild(btn);
+      });
+    }
+    renderTags();
     renderMeta();
     function renderMeta() {
       const cur = host.__cs2pc.payload;
@@ -386,6 +423,7 @@ pub fn start_monitor(
     app: AppHandle,
     state: Arc<OverlayState>,
     notes: Arc<NotesStore>,
+    tags: Arc<TagsStore>,
     player_info: Arc<PlayerInfoService>,
 ) {
     tauri::async_runtime::spawn(async move {
@@ -405,6 +443,7 @@ pub fn start_monitor(
         let api_base = format!("http://127.0.0.1:{gsi_port}");
 
         loop {
+            let tags_value = tags.list();
             let mut overlay_present = false;
             let mut profiles: Vec<(String, String)> = Vec::new();
             let mut targets: Vec<Value> = Vec::new();
@@ -496,7 +535,7 @@ pub fn start_monitor(
                     let note_owned = notes
                         .get(&key)
                         .or_else(|| raw_profile_identifier(url).and_then(|raw| notes.get(&raw)));
-                    let payload = note_payload(&key, note_owned.as_ref(), &api_base);
+                    let payload = note_payload(&key, note_owned.as_ref(), &api_base, &tags_value);
                     let sig = serde_json::to_string(&payload).unwrap_or_default();
                     let status = (url.clone(), sig);
                     let signature_changed = injected.get(tid) != Some(&status);

@@ -171,6 +171,10 @@ impl NotesStore {
         let content = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
+        if self.path.exists() {
+            let backup = self.path.with_extension("json.bak");
+            let _ = fs::copy(&self.path, &backup);
+        }
         fs::rename(&tmp, &self.path).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             e.to_string()
