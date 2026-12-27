@@ -94,9 +94,127 @@ fn cs2tracker_steamid(url: &str) -> Option<String> {
     }
 }
 
+const OVERLAY_PLUS_RECT_EXPR: &str = r#"(() => {
+    const svg = document.querySelector('svg.SVGIcon_Plus');
+    if (!svg) return null;
+    const el = svg.parentElement || svg;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})()"#;
+
+const OVERLAY_LAST_TAB_RECT_EXPR: &str = r#"(() => {
+    const tabs = document.querySelectorAll('[data-rfd-draggable-id]');
+    if (!tabs.length) return null;
+    const r = tabs[tabs.length - 1].getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})()"#;
+
+async fn eval_cdp(ws_url: &str, expression: &str) -> Result<Option<Value>, String> {
+    let commands = vec![json!({
+        "method": "Runtime.evaluate",
+        "params": { "expression": expression, "returnByValue": true }
+    })];
+    let responses = cdp_commands(ws_url, commands).await?;
+    let first = responses
+        .first()
+        .ok_or_else(|| "empty cdp response".to_string())?;
+    if let Some(error) = first.get("error") {
+        return Err(format!("cdp error: {error}"));
+    }
+    if let Some(details) = first.get("result").and_then(|v| v.get("exceptionDetails")) {
+        return Err(format!("js exception: {details}"));
+    }
+    Ok(first
+        .get("result")
+        .and_then(|r| r.get("result"))
+        .and_then(|r| r.get("value"))
+        .cloned())
+}
+
+async fn click_at(ws_url: &str, x: f64, y: f64) -> Result<(), String> {
+    let commands = vec![
+        json!({"method": "Input.dispatchMouseEvent", "params": {"type": "mouseMoved", "x": x, "y": y}}),
+        json!({"method": "Input.dispatchMouseEvent", "params": {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1}}),
+        json!({"method": "Input.dispatchMouseEvent", "params": {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1}}),
+    ];
+    let responses = cdp_commands(ws_url, commands).await?;
+    if let Some(error) = responses.iter().find_map(|r| r.get("error")) {
+        return Err(format!("cdp input error: {error}"));
+    }
+    Ok(())
+}
+
+async fn click_expr(ws_url: &str, expression: &str) -> Result<(), String> {
+    let value = eval_cdp(ws_url, expression)
+        .await?
+        .ok_or_else(|| "element rect not found".to_string())?;
+    let x = value
+        .get("x")
+        .and_then(|v| v.as_f64())
+        .ok_or_else(|| "no x coordinate".to_string())?;
+    let y = value
+        .get("y")
+        .and_then(|v| v.as_f64())
+        .ok_or_else(|| "no y coordinate".to_string())?;
+    click_at(ws_url, x, y).await
+}
+
+async fn target_viewport(ws_url: &str) -> Option<(f64, f64)> {
+    let value = eval_cdp(ws_url, "({ w: window.innerWidth, h: window.innerHeight })")
+        .await
+        .ok()??;
+    let w = value.get("w").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let h = value.get("h").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    Some((w, h))
+}
+
+async fn wait_tab_viewport(ws_url: &str, tries: usize) -> bool {
+    for _ in 0..tries {
+        if let Some((w, h)) = target_viewport(ws_url).await {
+            if w >= 300.0 && h >= 200.0 {
+                return true;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    false
+}
+
+fn is_new_page_target(t: &Value, before_ids: &HashSet<String>) -> bool {
+    let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let u = target_url(t);
+    let ty = t.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    ty == "page"
+        && !before_ids.contains(id)
+        && !u.contains("createflags=4370")
+        && !u.contains("createflags=4354")
+}
+
+async fn wait_new_page_target(before_ids: &HashSet<String>, tries: usize) -> Option<Value> {
+    for _ in 0..tries {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let after = fetch_cef_targets().await?;
+        let candidate = after
+            .iter()
+            .filter(|t| is_new_page_target(t, before_ids))
+            .find(|t| target_url(t).contains("google.com"))
+            .or_else(|| after.iter().find(|t| is_new_page_target(t, before_ids)));
+        if let Some(t) = candidate {
+            if target_ws(t).is_some() {
+                return Some(t.clone());
+            }
+        }
+    }
+    None
+}
+
 /// Click the "+" button in the Steam overlay browser tab bar (chrome target
 /// `about:blank?createflags=4370...`), wait for the new tab target and navigate
-/// it to `url`. This keeps CS2Tracker as a tab in the same overlay window.
+/// it to `url`. A real (trusted) CDP mouse click is used so Steam activates and
+/// sizes the new tab properly; newly created tabs otherwise can stay at the
+/// hidden 64x24 viewport and render blank until the overlay window is resized.
 async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), String> {
     let before_ids: HashSet<String> = targets
         .iter()
@@ -115,7 +233,7 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
         return Err("overlay browser window chrome not found".to_string());
     }
 
-    let click_expression = r#"(() => {
+    let synthetic_click_expression = r#"(() => {
         const svg = document.querySelector('svg.SVGIcon_Plus');
         if (!svg) return 'no-plus';
         const el = svg.parentElement || svg;
@@ -127,74 +245,79 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
         let Some(chrome_ws) = target_ws(chrome) else {
             continue;
         };
-        let commands = vec![json!({
-            "method": "Runtime.evaluate",
-            "params": {
-                "expression": click_expression,
-                "userGesture": true,
-                "returnByValue": true
-            }
-        })];
-        let responses = match cdp_commands(&chrome_ws, commands).await {
-            Ok(r) => r,
-            Err(_) => continue,
+
+        // Prefer a trusted input click on "+" (the same path as a real click).
+        let trusted_clicked = click_expr(&chrome_ws, OVERLAY_PLUS_RECT_EXPR).await.is_ok();
+        let mut new_target = if trusted_clicked {
+            wait_new_page_target(&before_ids, 12).await
+        } else {
+            None
         };
-        let clicked = responses
-            .first()
-            .and_then(|r| r.get("result"))
-            .and_then(|r| r.get("result"))
-            .and_then(|r| r.get("value"))
-            .and_then(|v| v.as_str())
-            == Some("clicked");
-        if !clicked {
+
+        // Fallback for the rare case when the trusted click could not be sent.
+        if new_target.is_none() && !trusted_clicked {
+            let commands = vec![json!({
+                "method": "Runtime.evaluate",
+                "params": {
+                    "expression": synthetic_click_expression,
+                    "userGesture": true,
+                    "returnByValue": true
+                }
+            })];
+            let clicked = match cdp_commands(&chrome_ws, commands).await {
+                Ok(responses) => {
+                    responses
+                        .first()
+                        .and_then(|r| r.get("result"))
+                        .and_then(|r| r.get("result"))
+                        .and_then(|r| r.get("value"))
+                        .and_then(|v| v.as_str())
+                        == Some("clicked")
+                }
+                Err(_) => false,
+            };
+            if clicked {
+                new_target = wait_new_page_target(&before_ids, 12).await;
+            }
+        }
+
+        let Some(new_target) = new_target else {
+            continue;
+        };
+        let Some(ws_new) = target_ws(&new_target) else {
+            continue;
+        };
+
+        // Make sure the new tab is active and sized before navigating. If the
+        // viewport is still the tiny hidden one, click its tab in the overlay
+        // tab strip with a trusted mouse event to make Steam resize it.
+        if !wait_tab_viewport(&ws_new, 3).await {
+            let _ = click_expr(&chrome_ws, OVERLAY_LAST_TAB_RECT_EXPR).await;
+            let _ = wait_tab_viewport(&ws_new, 6).await;
+        }
+
+        let commands = vec![json!({"method": "Page.navigate", "params": { "url": url }})];
+        let Ok(responses) = cdp_commands(&ws_new, commands).await else {
+            continue;
+        };
+        if responses.first().and_then(|r| r.get("error")).is_some() {
             continue;
         }
 
-        // Wait for the browser to spawn the new tab's page target.
-        let mut new_target_ws: Option<String> = None;
-        for _ in 0..12 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            let Some(after) = fetch_cef_targets().await else {
-                continue;
-            };
-            let candidate = after
-                .iter()
-                .filter(|t| {
-                    let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                    let u = target_url(t);
-                    let ty = t.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                    ty == "page"
-                        && !before_ids.contains(id)
-                        && !u.contains("createflags=4370")
-                        && !u.contains("createflags=4354")
-                })
-                .find(|t| target_url(t).contains("google.com"))
-                .or_else(|| {
-                    after.iter().find(|t| {
-                        let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                        let ty = t.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                        ty == "page" && !before_ids.contains(id)
-                    })
-                });
-            if let Some(t) = candidate {
-                new_target_ws = target_ws(t);
-                if new_target_ws.is_some() {
-                    break;
+        // Verify the viewport after navigation; nudge the tab once more if it
+        // is still tiny.
+        if !wait_tab_viewport(&ws_new, 4).await {
+            let _ = click_expr(&chrome_ws, OVERLAY_LAST_TAB_RECT_EXPR).await;
+            let _ = wait_tab_viewport(&ws_new, 5).await;
+            if let Some((w, h)) = target_viewport(&ws_new).await {
+                if w < 300.0 || h < 200.0 {
+                    app_log(format!(
+                        "open_tracker: new overlay tab viewport is still small ({w}x{h}) for {url}"
+                    ));
                 }
             }
         }
-
-        if let Some(ws_new) = new_target_ws {
-            let commands = vec![
-                json!({"method": "Page.navigate", "params": { "url": url }}),
-                json!({"method": "Page.bringToFront", "params": {}}),
-            ];
-            if let Ok(responses) = cdp_commands(&ws_new, commands).await {
-                if responses.first().and_then(|r| r.get("error")).is_none() {
-                    return Ok(());
-                }
-            }
-        }
+        return Ok(());
     }
     Err("could not create a tab in overlay browser".to_string())
 }
@@ -205,7 +328,7 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
 async fn open_url_in_overlay(
     url: &str,
     preferred_profile_url: Option<&str>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let targets = fetch_cef_targets()
         .await
         .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
@@ -225,12 +348,12 @@ async fn open_url_in_overlay(
         app_log(format!(
             "open_tracker: already open in overlay, skipping: {url}"
         ));
-        return Ok(());
+        return Ok(false);
     }
 
     // Preferred way: add a neighboring tab in the overlay browser window.
     if open_in_new_overlay_tab(url, &targets).await.is_ok() {
-        return Ok(());
+        return Ok(true);
     }
 
     // Fallback: open a new window from the overlay's profile page target.
@@ -272,7 +395,7 @@ async fn open_url_in_overlay(
     if let Some(details) = first.get("result").and_then(|v| v.get("exceptionDetails")) {
         return Err(format!("js exception: {details}"));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Open a tracker/Steam page inside the Steam overlay browser; falls back to
@@ -284,10 +407,11 @@ pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(),
     }
     let preferred = state.overlay.current_url();
     match open_url_in_overlay(&url, preferred.as_deref()).await {
-        Ok(()) => {
+        Ok(true) => {
             app_log(format!("open_tracker: opened in Steam overlay: {url}"));
             return Ok(());
         }
+        Ok(false) => return Ok(()),
         Err(err) => {
             app_log(format!(
                 "open_tracker: overlay CDP unavailable ({err}), fallback for {url}"

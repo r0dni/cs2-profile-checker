@@ -140,7 +140,9 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       </div>`;
       const card = shadow.querySelector('.card');
       const toggle = shadow.querySelector('[data-act="toggle"]');
-      if (sessionStorage.getItem('cs2pc-notes-collapsed') === '1') card.classList.add('collapsed');
+      let wasCollapsed = false;
+      try { wasCollapsed = sessionStorage.getItem('cs2pc-notes-collapsed') === '1'; } catch (e) {}
+      if (wasCollapsed) card.classList.add('collapsed');
       if (card.classList.contains('collapsed')) toggle.textContent = '+';
       toggle.addEventListener('click', () => {
         card.classList.toggle('collapsed');
