@@ -143,6 +143,8 @@ const i18n = {
     autostartError: "Не удалось изменить автозапуск",
     autoPasteLabel: "Авто-вставка из буфера при открытии",
     autoOpenTitle: "Авто-открытие трекеров при вводе ID",
+    overlayUnavailable: "Steam Overlay недоступен — трекеры не открыты. Запустите CS2/Steam и откройте оверлей.",
+    trackerOpenPartial: "Не удалось открыть часть вкладок в Steam Overlay.",
     tagsManagerLabel: "Конструктор быстрых тегов",
     addTagBtn: "Добавить",
     tagNamePlaceholder: "Имя тега...",
@@ -198,6 +200,8 @@ const i18n = {
     autostartError: "Failed to change autostart",
     autoPasteLabel: "Auto-paste from clipboard on open",
     autoOpenTitle: "Auto-open trackers on ID input",
+    overlayUnavailable: "Steam Overlay is unavailable — trackers were not opened. Start CS2/Steam and open the overlay.",
+    trackerOpenPartial: "Some tracker tabs could not be opened in Steam Overlay.",
     tagsManagerLabel: "Quick Tags Manager",
     addTagBtn: "Add",
     tagNamePlaceholder: "Tag name...",
@@ -324,6 +328,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const profileInput = document.getElementById('profileInput');
   const clearInputBtn = document.getElementById('clearInputBtn');
   const errorMsg = document.getElementById('errorMsg');
+  const trackerNotice = document.getElementById('trackerNotice');
   const pasteClipboardBtn = document.getElementById('pasteClipboardBtn');
   const tabUrlBtn = document.getElementById('tabUrlBtn');
   const cstrackerBtn = document.getElementById('cstrackerBtn');
@@ -468,6 +473,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let debounceTimer = null;
   let lastAutoOpenedId = null;
   let lastOverlayTrackerId = null;
+  let trackerOpenQueue = Promise.resolve();
   let gsiPollInterval = null;
 
   // Tab switching
@@ -487,12 +493,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     startGsiPolling();
   });
 
-  async function processInputAndLoad(inputVal, triggerOpen = false, forceOverlayCs2 = false) {
+  async function processInputAndLoad(inputVal, triggerOpen = false, source = 'input') {
     const resolvedId = await resolveToSteamID64(inputVal);
     if (resolvedId) {
       loadNoteForIdentifier(resolvedId);
       if (triggerOpen) {
-        triggerAutoOpen(resolvedId, { forceCs2Tracker: forceOverlayCs2 });
+        triggerAutoOpen(resolvedId, { source });
       }
     }
     return resolvedId;
@@ -504,7 +510,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     profileInput.value = url;
     errorMsg.classList.add('hidden');
     profileInput.classList.remove('error');
-    await processInputAndLoad(url, true, true);
+    await processInputAndLoad(url, true, 'overlay');
   }
 
   async function loadOverlayProfileIfAny() {
@@ -744,33 +750,84 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target === settingsModal) settingsModal.classList.add('hidden');
   });
 
+  let trackerNoticeTimer = null;
+  function hideTrackerNotice() {
+    if (trackerNotice) trackerNotice.classList.add('hidden');
+    if (trackerNoticeTimer) {
+      clearTimeout(trackerNoticeTimer);
+      trackerNoticeTimer = null;
+    }
+  }
+
+  function showTrackerNotice(text) {
+    if (!trackerNotice || !text) return;
+    trackerNotice.textContent = text;
+    trackerNotice.classList.remove('hidden');
+    if (trackerNoticeTimer) clearTimeout(trackerNoticeTimer);
+    trackerNoticeTimer = setTimeout(() => {
+      if (trackerNotice) trackerNotice.classList.add('hidden');
+    }, 8000);
+  }
+
+  function getEnabledTrackerUrls(identifier) {
+    const urls = [];
+    if (autoOpenSettings.cstracker) urls.push(`https://cstracker.gg/players/${identifier}`);
+    if (autoOpenSettings.cs2tracker) urls.push(`https://cs2tracker.gg/stats/${identifier}`);
+    if (autoOpenSettings.faceit) urls.push(`https://faceitfinder.com/profile/${identifier}`);
+    if (autoOpenSettings.csstats) urls.push(`https://csstats.gg/player/${identifier}`);
+    return urls;
+  }
+
+  function openTrackerUrlsInOverlay(urls) {
+    if (!urls.length) return Promise.resolve();
+    trackerOpenQueue = trackerOpenQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          let result;
+          if (window.CS2 && window.CS2.openTrackers) {
+            result = await window.CS2.openTrackers(urls);
+          } else if (window.CS2 && window.CS2.openTracker) {
+            for (const url of urls) {
+              await window.CS2.openTracker(url);
+            }
+            result = { opened: urls.length, skipped: 0, failed: 0 };
+          }
+          if (result && result.failed > 0) {
+            const dict = i18n[currentLang] || i18n.ru;
+            const allFailed = result.opened === 0 && result.skipped === 0;
+            showTrackerNotice(allFailed
+              ? (dict.overlayUnavailable || 'Steam Overlay недоступен — трекеры не открыты.')
+              : (dict.trackerOpenPartial || 'Не удалось открыть часть вкладок в Steam Overlay.'));
+          } else if (result !== null && result !== undefined) {
+            hideTrackerNotice();
+          }
+        } catch (err) {
+          console.error('openTrackers failed:', err);
+          const dict = i18n[currentLang] || i18n.ru;
+          showTrackerNotice(dict.overlayUnavailable || 'Steam Overlay недоступен — трекеры не открыты.');
+        }
+      });
+    return trackerOpenQueue;
+  }
+
   function triggerAutoOpen(identifier, options = {}) {
     if (!identifier) return;
-    const isNew = identifier !== lastAutoOpenedId;
-    if (isNew) {
-      lastAutoOpenedId = identifier;
-
-      if (autoOpenSettings.cstracker) {
-        window.CS2.openTracker(`https://cstracker.gg/players/${identifier}`);
-      }
-      if (autoOpenSettings.cs2tracker) {
-        window.CS2.openTracker(`https://cs2tracker.gg/stats/${identifier}`);
-      }
-      if (autoOpenSettings.faceit) {
-        window.CS2.openTracker(`https://faceitfinder.com/profile/${identifier}`);
-      }
-      if (autoOpenSettings.csstats) {
-        window.CS2.openTracker(`https://csstats.gg/player/${identifier}`);
-      }
-    }
-
-    // Профиль открыт в оверлее Steam: всегда открываем CS2Tracker в оверлее (один раз на игрока).
-    if (options.forceCs2Tracker && /^\d{17}$/.test(identifier) && identifier !== lastOverlayTrackerId) {
+    const fromOverlay = options.source === 'overlay';
+    if (fromOverlay) {
+      if (identifier === lastOverlayTrackerId) return;
       lastOverlayTrackerId = identifier;
-      if (!(isNew && autoOpenSettings.cs2tracker)) {
-        window.CS2.openTracker(`https://cs2tracker.gg/stats/${identifier}`);
-      }
+      lastAutoOpenedId = identifier;
+    } else {
+      if (identifier === lastAutoOpenedId) return;
+      lastAutoOpenedId = identifier;
     }
+    const urls = getEnabledTrackerUrls(identifier);
+    if (!urls.length) {
+      if (fromOverlay) hideTrackerNotice();
+      return;
+    }
+    openTrackerUrlsInOverlay(urls);
   }
 
   function renderQuickTags() {
@@ -922,6 +979,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     playerNote.value = '';
     noteStatus.textContent = '';
     lastAutoOpenedId = null;
+    hideTrackerNotice();
     profileInput.focus();
   });
 
@@ -1629,7 +1687,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.7.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.8.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

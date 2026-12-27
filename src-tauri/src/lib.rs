@@ -250,6 +250,7 @@ pub fn run() {
             commands::resolve_steam_id,
             commands::get_steam_nickname,
             commands::open_tracker,
+            commands::open_trackers_overlay,
             commands::open_external,
             commands::read_clipboard,
             commands::write_clipboard,

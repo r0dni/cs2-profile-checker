@@ -95,22 +95,40 @@ fn normalize_profile_url(url: &str) -> &str {
     url.trim_end_matches('/')
 }
 
-/// Extract the SteamID from a CS2Tracker stats URL (`/stats/<id>` or `/ru/stats/<id>`).
-fn cs2tracker_steamid(url: &str) -> Option<String> {
-    if !url.contains("cs2tracker.gg") {
+/// Normalized key for a page tied to a Steam profile: host + SteamID64 from
+/// the path. Language prefixes, query strings and trailing slashes are ignored.
+fn page_steam_key(url: &str) -> Option<(String, String)> {
+    let trimmed = url.trim();
+    if !is_http_url(trimmed) {
         return None;
     }
-    let after = url.split("cs2tracker.gg").nth(1)?;
-    let path = after.split(['?', '#']).next().unwrap_or(after);
-    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    let idx = parts.iter().position(|p| *p == "stats")?;
-    let id = parts.get(idx + 1)?;
-    if id.len() >= 15 && id.chars().all(|c| c.is_ascii_digit()) {
-        Some(id.to_string())
-    } else {
-        None
+    let without_scheme = trimmed
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let (authority, rest) = without_scheme
+        .split_once('/')
+        .unwrap_or((without_scheme, ""));
+    let host = authority.split('@').next().unwrap_or(authority);
+    let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    let path = rest.split(['?', '#']).next().unwrap_or(rest);
+    let steamid = path.split('/').find(|part| is_steamid64(part))?;
+    Some((host, steamid.to_string()))
+}
+
+fn is_same_tracker_page(existing: &str, wanted: &str) -> bool {
+    if existing.trim_end_matches('/') == wanted.trim_end_matches('/') {
+        return true;
+    }
+    match (page_steam_key(existing), page_steam_key(wanted)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
     }
 }
+
+/// Serializes overlay browser tab creation so parallel calls cannot open duplicates.
+static OPEN_TRACKER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const OVERLAY_PLUS_RECT_EXPR: &str = r#"(() => {
     const svg = document.querySelector('svg.SVGIcon_Plus');
@@ -351,17 +369,12 @@ async fn open_url_in_overlay(
         .await
         .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
 
-    // Same tracker page already open (e.g. the same profile's CS2Tracker tab):
-    // do not reload it and do not open a duplicate tab.
-    let tracker_steamid = cs2tracker_steamid(url);
-    let already_open = match &tracker_steamid {
-        Some(id) => targets
-            .iter()
-            .any(|t| cs2tracker_steamid(&target_url(t)).as_deref() == Some(id.as_str())),
-        None => targets
-            .iter()
-            .any(|t| target_url(t).trim_end_matches('/') == url.trim_end_matches('/')),
-    };
+    // Same tracker page already open (same tracker host and SteamID, ignoring
+    // language prefixes/query/trailing slash): do not reload it and do not
+    // open a duplicate tab.
+    let already_open = targets
+        .iter()
+        .any(|t| is_same_tracker_page(&target_url(t), url));
     if already_open {
         app_log(format!(
             "open_tracker: already open in overlay, skipping: {url}"
@@ -423,6 +436,7 @@ pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(),
     if !is_http_url(&url) {
         return Err("Invalid URL".to_string());
     }
+    let _guard = OPEN_TRACKER_LOCK.lock().await;
     let preferred = state.overlay.current_url();
     match open_url_in_overlay(&url, preferred.as_deref()).await {
         Ok(true) => {
@@ -446,6 +460,71 @@ pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(),
             open::that(&url).map_err(|e| e.to_string())
         }
     }
+}
+
+/// Open tracker pages in the Steam overlay browser (one tab per URL, no
+/// duplicates). Unlike `open_tracker`, never falls back to an external browser:
+/// callers show a warning in the UI when the overlay is not available.
+#[tauri::command]
+pub async fn open_trackers_overlay(
+    state: State<'_, AppState>,
+    urls: Vec<String>,
+) -> Result<Value, String> {
+    if urls.iter().any(|url| !is_http_url(url)) {
+        return Err("Invalid URL".to_string());
+    }
+    if urls.is_empty() {
+        return Ok(json!({ "opened": 0, "skipped": 0, "failed": 0 }));
+    }
+    let _guard = OPEN_TRACKER_LOCK.lock().await;
+    let targets = fetch_cef_targets()
+        .await
+        .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
+    let overlay_ready = targets
+        .iter()
+        .any(|t| target_url(t).contains("createflags=4370"))
+        || targets.iter().any(|t| is_profile_url(&target_url(t)));
+    if !overlay_ready {
+        return Err("Steam overlay browser is not open".to_string());
+    }
+
+    let preferred = state.overlay.current_url();
+    let total = urls.len();
+    let mut opened = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
+    let mut first_error: Option<String> = None;
+
+    for (index, url) in urls.iter().enumerate() {
+        match open_url_in_overlay(url, preferred.as_deref()).await {
+            Ok(true) => {
+                opened += 1;
+                app_log(format!(
+                    "open_trackers_overlay: opened in Steam overlay: {url}"
+                ));
+            }
+            Ok(false) => skipped += 1,
+            Err(err) => {
+                failed += 1;
+                app_log(format!(
+                    "open_trackers_overlay: failed for {url}: {err}"
+                ));
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+                if opened == 0 && skipped == 0 {
+                    failed = total - index;
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut result = json!({ "opened": opened, "skipped": skipped, "failed": failed });
+    if let Some(err) = first_error {
+        result["error"] = json!(err);
+    }
+    Ok(result)
 }
 
 #[tauri::command]

@@ -127,6 +127,13 @@
       }
     },
 
+    async openTrackers(urls) {
+      if (isTauri) {
+        return await invoke('open_trackers_overlay', { urls: Array.isArray(urls) ? urls : [] });
+      }
+      return null;
+    },
+
     async openExternal(url) {
       if (isTauri) {
         try {
