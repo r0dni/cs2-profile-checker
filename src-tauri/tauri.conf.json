@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "CS2 Profile Checker",
-  "version": "1.11.1",
+  "version": "1.11.2",
   "identifier": "com.r0dni.cs2profilechecker",
   "build": {
     "frontendDist": "../ui"
@@ -16,7 +16,10 @@
         "height": 760,
         "minWidth": 380,
         "minHeight": 520,
+        "maxWidth": 480,
+        "maxHeight": 900,
         "resizable": true,
+        "maximizable": false,
         "fullscreen": false,
         "alwaysOnTop": true,
         "visible": false,

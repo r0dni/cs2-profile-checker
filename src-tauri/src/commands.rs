@@ -86,7 +86,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.11.1")
+        .user_agent("CS2ProfileChecker/1.11.2")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
@@ -205,7 +205,9 @@ fn normalize_profile_url(url: &str) -> &str {
 
 /// Normalized key for a page tied to a Steam profile: host + SteamID64 from
 /// the path. Language prefixes, query strings and trailing slashes are ignored.
-fn page_steam_key(url: &str) -> Option<(String, String)> {
+/// For Steam Community pages the path after the SteamID is kept as well, so
+/// the profile page and `/friends/coplay/` are different pages.
+fn page_steam_key(url: &str) -> Option<(String, String, String)> {
     let trimmed = url.trim();
     if !is_http_url(trimmed) {
         return None;
@@ -221,8 +223,15 @@ fn page_steam_key(url: &str) -> Option<(String, String)> {
     let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
     let path = rest.split(['?', '#']).next().unwrap_or(rest);
-    let steamid = path.split('/').find(|part| is_steamid64(part))?;
-    Some((host, steamid.to_string()))
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let id_index = parts.iter().position(|part| is_steamid64(part))?;
+    let steamid = parts[id_index].to_string();
+    let tail = if host == "steamcommunity.com" {
+        parts[id_index + 1..].join("/").to_ascii_lowercase()
+    } else {
+        String::new()
+    };
+    Some((host, steamid, tail))
 }
 
 fn is_same_tracker_page(existing: &str, wanted: &str) -> bool {
@@ -232,6 +241,32 @@ fn is_same_tracker_page(existing: &str, wanted: &str) -> bool {
     match (page_steam_key(existing), page_steam_key(wanted)) {
         (Some(left), Some(right)) => left == right,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tracker_page_tests {
+    use super::is_same_tracker_page;
+
+    #[test]
+    fn steam_profile_and_recent_players_are_different_pages() {
+        let profile = "https://steamcommunity.com/profiles/76561198669319134/";
+        let coplay = "https://steamcommunity.com/profiles/76561198669319134/friends/coplay/";
+        assert!(!is_same_tracker_page(profile, coplay));
+    }
+
+    #[test]
+    fn steam_coplay_without_trailing_slash_is_the_same_page() {
+        let left = "https://steamcommunity.com/profiles/76561198669319134/friends/coplay/";
+        let right = "https://steamcommunity.com/profiles/76561198669319134/friends/coplay?x=1";
+        assert!(is_same_tracker_page(left, right));
+    }
+
+    #[test]
+    fn tracker_language_prefix_is_still_the_same_tracker() {
+        let left = "https://cs2tracker.gg/ru/stats/76561198080666894";
+        let right = "https://cs2tracker.gg/stats/76561198080666894";
+        assert!(is_same_tracker_page(left, right));
     }
 }
 
