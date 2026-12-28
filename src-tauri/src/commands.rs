@@ -317,10 +317,6 @@ fn is_profile_url(url: &str) -> bool {
     url.contains("steamcommunity.com/profiles/") || url.contains("steamcommunity.com/id/")
 }
 
-fn normalize_profile_url(url: &str) -> &str {
-    url.trim_end_matches('/')
-}
-
 /// Normalized key for a page tied to a Steam profile: host + SteamID64 from
 /// the path. Language prefixes, query strings and trailing slashes are ignored.
 /// For Steam Community pages the path after the SteamID is kept as well, so
@@ -391,13 +387,22 @@ mod tracker_page_tests {
 /// Serializes overlay browser tab creation so parallel calls cannot open duplicates.
 static OPEN_TRACKER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The overlay browser tab strip scrolls horizontally (`overflow-x: auto`).
+/// With several tabs open the "+" button sits past the right edge of the
+/// viewport, so a trusted click at its unscrolled rect hits nothing. Scroll the
+/// button into view first and return null if its center is still outside the
+/// viewport (then the caller uses a synthetic click instead).
 const OVERLAY_PLUS_RECT_EXPR: &str = r#"(() => {
     const svg = document.querySelector('svg.SVGIcon_Plus');
     if (!svg) return null;
     const el = svg.parentElement || svg;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
+    return { x, y };
 })()"#;
 
 /// Tab strip items in the Steam overlay browser are React-DnD draggable divs.
@@ -563,8 +568,14 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
             None
         };
 
-        // Fallback for the rare case when the trusted click could not be sent.
-        if new_target.is_none() && !trusted_clicked {
+        // Fallback when the trusted click could not be sent or gave no tab
+        // (for example, the "+" was outside the visible tab strip).
+        if new_target.is_none() {
+            if trusted_clicked {
+                app_log(
+                    "open_tracker: trusted click on + gave no tab, retrying with synthetic click",
+                );
+            }
             let commands = vec![json!({
                 "method": "Runtime.evaluate",
                 "params": {
@@ -619,9 +630,13 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
                     let el = tabs.find(t => t.getAttribute('data-rfd-draggable-id') === {id_literal});
                     if (!el) el = tabs[{previous_index}];
                     if (!el) return null;
+                    el.scrollIntoView({{ block: 'nearest', inline: 'nearest' }});
                     const r = el.getBoundingClientRect();
                     if (r.width <= 0 || r.height <= 0) return null;
-                    return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
+                    const x = r.left + r.width / 2;
+                    const y = r.top + r.height / 2;
+                    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
+                    return {{ x, y }};
                 }})()"#
             );
             match click_expr(&chrome_ws, &restore_expr).await {
@@ -654,21 +669,12 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
     Err("could not create a tab in overlay browser".to_string())
 }
 
-async fn bring_overlay_target_to_front(target: &Value) {
-    if let Some(ws) = target_ws(target) {
-        let _ = cdp_commands(&ws, vec![json!({"method": "Page.bringToFront"})]).await;
-    }
-}
-
 /// Open a URL inside the Steam overlay CEF browser via the remote debugging
 /// endpoint: if the same page is already open, do nothing; otherwise create a
-/// new tab in the same overlay browser window. `window.open` is only a fallback.
-/// The profile tab is brought back to the front afterwards so tracker tabs open
-/// in the background without switching the user away from the profile.
-async fn open_url_in_overlay(
-    url: &str,
-    preferred_profile_url: Option<&str>,
-) -> Result<bool, String> {
+/// new tab in the same overlay browser window. Never falls back to `window.open`
+/// (which opens a separate window): returns an error when no tab could be
+/// created, so callers can show a warning or use `steam://openurl/`.
+async fn open_url_in_overlay(url: &str) -> Result<bool, String> {
     let targets = fetch_cef_targets()
         .await
         .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
@@ -686,85 +692,24 @@ async fn open_url_in_overlay(
         return Ok(false);
     }
 
-    let wanted = preferred_profile_url.map(normalize_profile_url);
-    let restore_target = targets
-        .iter()
-        .find(|t| {
-            let u = target_url(t);
-            if !is_profile_url(&u) {
-                return false;
-            }
-            match wanted {
-                Some(w) => !w.is_empty() && normalize_profile_url(&u) == w,
-                None => false,
-            }
-        })
-        .or_else(|| targets.iter().find(|t| is_profile_url(&target_url(t))))
-        .cloned();
-
-    // Preferred way: add a neighboring tab in the overlay browser window.
-    // open_in_new_overlay_tab restores the previously active tab in the tab
-    // strip itself, so do not touch Page.bringToFront here (it may focus a
-    // different profile tab when several profiles are open).
-    if open_in_new_overlay_tab(url, &targets).await.is_ok() {
-        return Ok(true);
-    }
-
-    // Fallback: open a new window from the overlay's profile page target.
-    let target = targets
-        .iter()
-        .find(|t| {
-            let u = target_url(t);
-            if !is_profile_url(&u) {
-                return false;
-            }
-            match wanted {
-                Some(w) => !w.is_empty() && normalize_profile_url(&u) == w,
-                None => false,
-            }
-        })
-        .or_else(|| targets.iter().find(|t| is_profile_url(&target_url(t))))
-        .ok_or_else(|| "no profile target in overlay".to_string())?;
-    let ws = target_ws(target).ok_or_else(|| "profile target has no websocket url".to_string())?;
-
-    let url_literal = serde_json::to_string(url).unwrap_or_else(|_| "\"\"".to_string());
-    let expression =
-        format!("(() => {{ window.open({url_literal}, '_blank'); return 'ok'; }})()");
-    let commands = vec![json!({
-        "method": "Runtime.evaluate",
-        "params": {
-            "expression": expression,
-            "userGesture": true,
-            "returnByValue": true
-        }
-    })];
-    let responses = cdp_commands(&ws, commands).await?;
-    let first = responses
-        .first()
-        .ok_or_else(|| "empty cdp response".to_string())?;
-    if let Some(error) = first.get("error") {
-        return Err(format!("cdp error: {error}"));
-    }
-    if let Some(details) = first.get("result").and_then(|v| v.get("exceptionDetails")) {
-        return Err(format!("js exception: {details}"));
-    }
-    if let Some(restore) = restore_target.as_ref() {
-        bring_overlay_target_to_front(restore).await;
-        app_log("open_tracker: profile tab kept active");
-    }
+    // Add a neighboring tab in the overlay browser window. The helper restores
+    // the previously active tab in the tab strip itself, so do not touch
+    // Page.bringToFront here (it may focus a different profile tab when several
+    // profiles are open).
+    open_in_new_overlay_tab(url, &targets).await?;
     Ok(true)
 }
 
 /// Open a tracker/Steam page inside the Steam overlay browser; falls back to
-/// steam://openurl and then the default browser when no overlay target exists.
+/// steam://openurl and then the default browser when no overlay target exists
+/// or a tab cannot be created.
 #[tauri::command]
-pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(), String> {
+pub async fn open_tracker(url: String) -> Result<(), String> {
     if !is_http_url(&url) {
         return Err("Invalid URL".to_string());
     }
     let _guard = OPEN_TRACKER_LOCK.lock().await;
-    let preferred = state.overlay.current_url();
-    match open_url_in_overlay(&url, preferred.as_deref()).await {
+    match open_url_in_overlay(&url).await {
         Ok(true) => {
             app_log(format!("open_tracker: opened in Steam overlay: {url}"));
             return Ok(());
@@ -772,7 +717,7 @@ pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(),
         Ok(false) => return Ok(()),
         Err(err) => {
             app_log(format!(
-                "open_tracker: overlay CDP unavailable ({err}), fallback for {url}"
+                "open_tracker: overlay tab failed ({err}), fallback for {url}"
             ));
         }
     }
@@ -789,13 +734,10 @@ pub async fn open_tracker(state: State<'_, AppState>, url: String) -> Result<(),
 }
 
 /// Open tracker pages in the Steam overlay browser (one tab per URL, no
-/// duplicates). Unlike `open_tracker`, never falls back to an external browser:
-/// callers show a warning in the UI when the overlay is not available.
+/// duplicates, never a separate window or external browser). Callers show a
+/// warning in the UI when the overlay is not available or a tab fails.
 #[tauri::command]
-pub async fn open_trackers_overlay(
-    state: State<'_, AppState>,
-    urls: Vec<String>,
-) -> Result<Value, String> {
+pub async fn open_trackers_overlay(urls: Vec<String>) -> Result<Value, String> {
     if urls.iter().any(|url| !is_http_url(url)) {
         return Err("Invalid URL".to_string());
     }
@@ -814,7 +756,6 @@ pub async fn open_trackers_overlay(
         return Err("Steam overlay browser is not open".to_string());
     }
 
-    let preferred = state.overlay.current_url();
     let total = urls.len();
     let mut opened = 0usize;
     let mut skipped = 0usize;
@@ -822,7 +763,7 @@ pub async fn open_trackers_overlay(
     let mut first_error: Option<String> = None;
 
     for (index, url) in urls.iter().enumerate() {
-        match open_url_in_overlay(url, preferred.as_deref()).await {
+        match open_url_in_overlay(url).await {
             Ok(true) => {
                 opened += 1;
                 app_log(format!(

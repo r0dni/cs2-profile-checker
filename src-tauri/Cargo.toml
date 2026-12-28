@@ -1,6 +1,6 @@
 [package]
 name = "cs2-profile-checker"
-version = "1.14.1"
+version = "1.14.2"
 description = "CS2 Profile Checker desktop app (GSI server + Steam overlay profile detector)"
 authors = ["Rodni"]
 license = "MIT"
