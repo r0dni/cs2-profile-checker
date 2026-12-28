@@ -204,7 +204,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.12")
+        .user_agent("CS2ProfileChecker/1.12.1")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
@@ -408,6 +408,34 @@ const OVERLAY_LAST_TAB_RECT_EXPR: &str = r#"(() => {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()"#;
 
+/// Tab strip items in the Steam overlay browser are React-DnD draggable divs.
+/// The active tab's inner card has a lighter background than inactive tabs;
+/// capture its id/index before adding a new tab so it can be re-activated.
+const OVERLAY_ACTIVE_TAB_EXPR: &str = r#"(() => {
+    const tabs = [...document.querySelectorAll('[data-rfd-draggable-id]')];
+    if (!tabs.length) return null;
+    const brightness = (el) => {
+        const child = el.firstElementChild || el;
+        const bg = getComputedStyle(child).backgroundColor || '';
+        const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (!m) return -1;
+        return Number(m[1]) + Number(m[2]) + Number(m[3]);
+    };
+    let index = 0;
+    let best = brightness(tabs[0]);
+    for (let i = 1; i < tabs.length; i++) {
+        const score = brightness(tabs[i]);
+        if (score > best) {
+            best = score;
+            index = i;
+        }
+    }
+    return {
+        index,
+        id: tabs[index].getAttribute('data-rfd-draggable-id') || ''
+    };
+})()"#;
+
 async fn eval_cdp(ws_url: &str, expression: &str) -> Result<Option<Value>, String> {
     let commands = vec![json!({
         "method": "Runtime.evaluate",
@@ -542,6 +570,10 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
         let Some(chrome_ws) = target_ws(chrome) else {
             continue;
         };
+        let previous_tab = eval_cdp(&chrome_ws, OVERLAY_ACTIVE_TAB_EXPR)
+            .await
+            .ok()
+            .flatten();
 
         // Prefer a trusted input click on "+" (the same path as a real click).
         let trusted_clicked = click_expr(&chrome_ws, OVERLAY_PLUS_RECT_EXPR).await.is_ok();
@@ -614,6 +646,40 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
                 }
             }
         }
+
+        // The "+" button switches Steam to the newly created tab. Click the
+        // previously active tab in the overlay tab strip to return focus to it
+        // while keeping the new tracker tab open in the background.
+        if let Some(previous) = previous_tab {
+            let previous_id = previous
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let previous_index = previous
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let id_literal =
+                serde_json::to_string(&previous_id).unwrap_or_else(|_| "\"\"".to_string());
+            let restore_expr = format!(
+                r#"(() => {{
+                    const tabs = [...document.querySelectorAll('[data-rfd-draggable-id]')];
+                    let el = tabs.find(t => t.getAttribute('data-rfd-draggable-id') === {id_literal});
+                    if (!el) el = tabs[{previous_index}];
+                    if (!el) return null;
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) return null;
+                    return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
+                }})()"#
+            );
+            match click_expr(&chrome_ws, &restore_expr).await {
+                Ok(()) => app_log("open_tracker: previous overlay tab kept active"),
+                Err(err) => app_log(format!(
+                    "open_tracker: failed to restore previous overlay tab: {err}"
+                )),
+            }
+        }
         return Ok(());
     }
     Err("could not create a tab in overlay browser".to_string())
@@ -668,11 +734,10 @@ async fn open_url_in_overlay(
         .cloned();
 
     // Preferred way: add a neighboring tab in the overlay browser window.
+    // open_in_new_overlay_tab restores the previously active tab in the tab
+    // strip itself, so do not touch Page.bringToFront here (it may focus a
+    // different profile tab when several profiles are open).
     if open_in_new_overlay_tab(url, &targets).await.is_ok() {
-        if let Some(target) = restore_target.as_ref() {
-            bring_overlay_target_to_front(target).await;
-            app_log("open_tracker: profile tab kept active");
-        }
         return Ok(true);
     }
 
