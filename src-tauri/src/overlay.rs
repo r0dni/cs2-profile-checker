@@ -155,7 +155,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
-    if (host && (host.dataset.panelVersion !== '3' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
+    if (host && (host.dataset.panelVersion !== '4' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
       host.remove();
       host = null;
     }
@@ -185,6 +185,11 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         .tag[data-color="info"] { background:rgba(14,165,233,.1); border-color:rgba(14,165,233,.3); color:#38bdf8; }
         textarea.note { width:100%; min-height:64px; max-height:200px; box-sizing:border-box; resize:vertical; background:#151620; color:#f0f0f0; border:1px solid #3a3d52; border-radius:5px; padding:6px 8px; font-family:inherit; font-size:12.5px; line-height:1.4; outline:none; }
         textarea.note:focus { border-color:#ff9900; }
+        textarea.note[data-color="danger"] { background:rgba(239,68,68,.18); border-color:rgba(239,68,68,.75); color:#fecaca; }
+        textarea.note[data-color="warning"] { background:rgba(245,158,11,.15); border-color:rgba(245,158,11,.75); color:#fde68a; }
+        textarea.note[data-color="success"] { background:rgba(16,185,129,.15); border-color:rgba(16,185,129,.7); color:#a7f3d0; }
+        textarea.note[data-color="info"] { background:rgba(14,165,233,.15); border-color:rgba(14,165,233,.7); color:#bae6fd; }
+        textarea.note[data-color]:focus { box-shadow:0 0 0 1px rgba(255,255,255,.25); }
         textarea.note::placeholder { color:#7d7f90; font-style:italic; }
         .row { display:flex; align-items:center; gap:8px; margin-top:7px; }
         .save { background:#ff9900; color:#1a1b24; border:none; border-radius:5px; padding:5px 12px; font-weight:700; font-size:12px; cursor:pointer; }
@@ -226,11 +231,12 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       const saveBtn = shadow.querySelector('[data-act="save"]');
       const statusEl = shadow.querySelector('.status');
       host.__cs2pc = { payload: P, dirty: false, saving: false };
-      host.dataset.panelVersion = '3';
+      host.dataset.panelVersion = '4';
       noteEl.addEventListener('input', () => {
         host.__cs2pc.dirty = true;
         statusEl.className = 'status';
         statusEl.textContent = 'Не сохранено';
+        applyNoteColor();
       });
       noteEl.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -262,6 +268,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
             statusEl.className = 'status';
             statusEl.textContent = 'Есть несохранённые изменения';
           }
+          applyNoteColor();
           renderMeta();
         } else {
           statusEl.className = 'status err';
@@ -326,6 +333,32 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         });
         tagsEl.appendChild(btn);
       });
+      applyNoteColor();
+    }
+    const TAG_COLOR_PRIORITY = ['danger', 'warning', 'success', 'info'];
+    function noteTagColor(text) {
+      const list = Array.isArray(st.payload.tags) ? st.payload.tags : [];
+      if (!text || !text.trim()) return '';
+      const lower = text.toLowerCase();
+      let best = '';
+      let bestRank = TAG_COLOR_PRIORITY.length;
+      list.forEach(tag => {
+        if (!tag || !tag.name) return;
+        const name = String(tag.name).toLowerCase();
+        if (!name || lower.indexOf(name) === -1) return;
+        const color = TAG_COLOR_PRIORITY.indexOf(tag.color) === -1 ? 'info' : tag.color;
+        const rank = TAG_COLOR_PRIORITY.indexOf(color);
+        if (rank < bestRank) {
+          bestRank = rank;
+          best = color;
+        }
+      });
+      return best;
+    }
+    function applyNoteColor() {
+      const color = noteTagColor(noteEl.value);
+      if (color) noteEl.setAttribute('data-color', color);
+      else noteEl.removeAttribute('data-color');
     }
     renderTags();
     renderMeta();
