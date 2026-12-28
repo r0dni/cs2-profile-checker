@@ -1,5 +1,6 @@
 use crate::notes::NotesStore;
 use crate::player_info::PlayerInfoService;
+use crate::recent::RecentStore;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Query, State},
@@ -20,6 +21,7 @@ pub struct GsiState {
     token: String,
     player_info: Arc<PlayerInfoService>,
     notes: Arc<NotesStore>,
+    recent: Arc<RecentStore>,
 }
 
 struct GsiInner {
@@ -31,6 +33,7 @@ struct GsiInner {
     local_steam_id: String,
     observed_steam_id: String,
     player_component_players: HashSet<String>,
+    recent_recorded: HashSet<String>,
     raw_keys: Vec<String>,
     connected: bool,
     map: Option<Value>,
@@ -49,6 +52,7 @@ impl GsiInner {
             local_steam_id: String::new(),
             observed_steam_id: String::new(),
             player_component_players: HashSet::new(),
+            recent_recorded: HashSet::new(),
             raw_keys: Vec::new(),
             connected: false,
             map: None,
@@ -59,6 +63,7 @@ impl GsiInner {
     fn clear_session(&mut self) {
         self.session_players.clear();
         self.player_component_players.clear();
+        self.recent_recorded.clear();
         self.local_steam_id.clear();
         self.observed_steam_id.clear();
         self.map = None;
@@ -70,12 +75,18 @@ impl GsiInner {
 }
 
 impl GsiState {
-    pub fn new(token: String, player_info: Arc<PlayerInfoService>, notes: Arc<NotesStore>) -> Self {
+    pub fn new(
+        token: String,
+        player_info: Arc<PlayerInfoService>,
+        notes: Arc<NotesStore>,
+        recent: Arc<RecentStore>,
+    ) -> Self {
         Self {
             inner: Mutex::new(GsiInner::new()),
             token,
             player_info,
             notes,
+            recent,
         }
     }
 
@@ -112,6 +123,7 @@ impl GsiState {
             if inner.last_map_name != name {
                 inner.session_players.clear();
                 inner.player_component_players.clear();
+                inner.recent_recorded.clear();
                 inner.observed_steam_id.clear();
                 inner.last_map_name = name;
             }
@@ -378,9 +390,55 @@ impl GsiState {
             inner.player_component_players.remove(&sid);
         }
 
+        // Persist newly seen match players for the in-app "Recent players" list.
+        // Record each player once per map/session to avoid a disk write per GSI packet.
+        let local = inner.local_steam_id.clone();
+        let map_name = inner
+            .map
+            .as_ref()
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mode = inner
+            .map
+            .as_ref()
+            .and_then(|m| m.get("mode"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let new_recent_players: Vec<(String, Option<String>)> = inner
+            .session_players
+            .iter()
+            .filter(|(sid, _)| {
+                sid.as_str() != local
+                    && crate::player_info::is_steamid64(sid)
+                    && !inner.recent_recorded.contains(*sid)
+            })
+            .map(|(sid, player)| {
+                let name = player
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("unknown"))
+                    .map(str::to_string);
+                (sid.clone(), name)
+            })
+            .collect();
+        for (sid, _) in &new_recent_players {
+            inner.recent_recorded.insert(sid.clone());
+        }
+
         let prewarm_ids: Vec<String> = inner.session_players.keys().cloned().collect();
         drop(inner);
         self.player_info.prewarm(&prewarm_ids);
+        for (sid, name) in new_recent_players {
+            self.recent.record(
+                &sid,
+                name.as_deref(),
+                "match",
+                mode.as_deref(),
+                map_name.as_deref(),
+            );
+        }
     }
 
     pub fn status_json(&self) -> Value {

@@ -5,6 +5,7 @@ mod gsi;
 mod notes;
 mod overlay;
 mod player_info;
+mod recent;
 mod tags;
 mod util;
 
@@ -21,6 +22,7 @@ pub struct AppState {
     pub notes: Arc<notes::NotesStore>,
     pub tags: Arc<tags::TagsStore>,
     pub cloud: Arc<cloud::CloudSync>,
+    pub recent: Arc<recent::RecentStore>,
 }
 
 pub fn position_window_on_secondary_monitor(window: &tauri::WebviewWindow) {
@@ -129,10 +131,12 @@ pub fn run() {
     let notes_store = Arc::new(notes::NotesStore::new());
     let tags_store = Arc::new(tags::TagsStore::new());
     let cloud_store = Arc::new(cloud::CloudSync::new());
+    let recent_store = Arc::new(recent::RecentStore::new());
     let gsi_state = Arc::new(gsi::GsiState::new(
         gsi_token,
         player_info.clone(),
         notes_store.clone(),
+        recent_store.clone(),
     ));
     let overlay_state = Arc::new(overlay::OverlayState::default());
 
@@ -170,6 +174,7 @@ pub fn run() {
             notes: notes_store,
             tags: tags_store,
             cloud: cloud_store,
+            recent: recent_store,
         })
         .setup(move |app| {
             gsi::spawn_server(gsi_for_setup.clone(), gsi_port);
@@ -272,6 +277,7 @@ pub fn run() {
             commands::cloud_set_config,
             commands::cloud_check_token,
             commands::cloud_sync_now,
+            commands::recent_players_get,
             commands::get_player_info,
             commands::resolve_steam_id,
             commands::get_steam_nickname,

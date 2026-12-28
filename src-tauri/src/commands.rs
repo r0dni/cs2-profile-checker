@@ -63,7 +63,125 @@ pub fn notes_record_view(
     if !is_steamid64(&steamid) {
         return Err("Invalid steamid".to_string());
     }
-    state.notes.record_view(&steamid, &source)
+    let record = state.notes.record_view(&steamid, &source)?;
+    let name = record.get("lastName").and_then(Value::as_str);
+    state
+        .recent
+        .record(&steamid, name, &source, None, None);
+    Ok(record)
+}
+
+fn note_last_view(note: &Value) -> Option<(String, String)> {
+    let obj = note.as_object()?;
+    let views = obj.get("views").and_then(Value::as_array);
+    let last_view = views.and_then(|arr| {
+        arr.iter()
+            .rev()
+            .find(|v| v.get("at").and_then(Value::as_str).is_some())
+    });
+    let last_view_at = last_view
+        .and_then(|v| v.get("at"))
+        .and_then(Value::as_str);
+    let source = last_view
+        .and_then(|v| v.get("source"))
+        .and_then(Value::as_str)
+        .unwrap_or("input");
+    let last_at = obj
+        .get("lastViewedAt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or(last_view_at)?;
+    Some((last_at.to_string(), source.to_string()))
+}
+
+fn enrich_recent_item(item: Value, note: Option<&Value>) -> Value {
+    let mut obj = item.as_object().cloned().unwrap_or_default();
+    if let Some(note_obj) = note.and_then(Value::as_object) {
+        let note_name = note_obj
+            .get("lastName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if !note_name.is_empty() {
+            obj.insert("name".to_string(), json!(note_name));
+        } else if obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+        {
+            if let Some(history_name) = note_obj
+                .get("namesHistory")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.last())
+                .and_then(Value::as_str)
+            {
+                obj.insert("name".to_string(), json!(history_name));
+            }
+        }
+        let text = note_obj
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if !text.is_empty() {
+            let preview: String = text.chars().take(160).collect();
+            obj.insert("note".to_string(), json!(preview));
+            obj.insert("hasNote".to_string(), json!(true));
+        } else {
+            obj.insert("hasNote".to_string(), json!(false));
+        }
+    }
+    Value::Object(obj)
+}
+
+/// Last 20 players known to the app: GSI match roster/observed players and
+/// profiles opened by the user. Sorted newest first.
+#[tauri::command]
+pub fn recent_players_get(state: State<'_, AppState>) -> Value {
+    let recent = state.recent.list();
+    let notes_val = state.notes.get_all();
+    let notes_map = notes_val.as_object().cloned().unwrap_or_default();
+    let mut entries: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    if let Some(items) = recent.as_array() {
+        for item in items {
+            let Some(sid) = item.get("steamid").and_then(Value::as_str) else {
+                continue;
+            };
+            if !is_steamid64(sid) {
+                continue;
+            }
+            entries.push(enrich_recent_item(item.clone(), notes_map.get(sid)));
+            seen.insert(sid.to_string());
+        }
+    }
+
+    for (sid, note) in &notes_map {
+        if !is_steamid64(sid) || seen.contains(sid) {
+            continue;
+        }
+        let Some((last_at, source)) = note_last_view(note) else {
+            continue;
+        };
+        let base = json!({
+            "steamid": sid,
+            "name": "",
+            "source": source,
+            "lastSeenAt": last_at
+        });
+        entries.push(enrich_recent_item(base, Some(note)));
+        seen.insert(sid.clone());
+    }
+
+    entries.sort_by(|a, b| {
+        let at_a = a.get("lastSeenAt").and_then(Value::as_str).unwrap_or("");
+        let at_b = b.get("lastSeenAt").and_then(Value::as_str).unwrap_or("");
+        at_b.cmp(at_a)
+    });
+    entries.truncate(20);
+    Value::Array(entries)
 }
 
 #[tauri::command]
@@ -86,7 +204,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.11.2")
+        .user_agent("CS2ProfileChecker/1.12")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
@@ -501,9 +619,17 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
     Err("could not create a tab in overlay browser".to_string())
 }
 
+async fn bring_overlay_target_to_front(target: &Value) {
+    if let Some(ws) = target_ws(target) {
+        let _ = cdp_commands(&ws, vec![json!({"method": "Page.bringToFront"})]).await;
+    }
+}
+
 /// Open a URL inside the Steam overlay CEF browser via the remote debugging
 /// endpoint: if the same page is already open, do nothing; otherwise create a
 /// new tab in the same overlay browser window. `window.open` is only a fallback.
+/// The profile tab is brought back to the front afterwards so tracker tabs open
+/// in the background without switching the user away from the profile.
 async fn open_url_in_overlay(
     url: &str,
     preferred_profile_url: Option<&str>,
@@ -525,13 +651,32 @@ async fn open_url_in_overlay(
         return Ok(false);
     }
 
+    let wanted = preferred_profile_url.map(normalize_profile_url);
+    let restore_target = targets
+        .iter()
+        .find(|t| {
+            let u = target_url(t);
+            if !is_profile_url(&u) {
+                return false;
+            }
+            match wanted {
+                Some(w) => !w.is_empty() && normalize_profile_url(&u) == w,
+                None => false,
+            }
+        })
+        .or_else(|| targets.iter().find(|t| is_profile_url(&target_url(t))))
+        .cloned();
+
     // Preferred way: add a neighboring tab in the overlay browser window.
     if open_in_new_overlay_tab(url, &targets).await.is_ok() {
+        if let Some(target) = restore_target.as_ref() {
+            bring_overlay_target_to_front(target).await;
+            app_log("open_tracker: profile tab kept active");
+        }
         return Ok(true);
     }
 
     // Fallback: open a new window from the overlay's profile page target.
-    let wanted = preferred_profile_url.map(normalize_profile_url);
     let target = targets
         .iter()
         .find(|t| {
@@ -568,6 +713,10 @@ async fn open_url_in_overlay(
     }
     if let Some(details) = first.get("result").and_then(|v| v.get("exceptionDetails")) {
         return Err(format!("js exception: {details}"));
+    }
+    if let Some(restore) = restore_target.as_ref() {
+        bring_overlay_target_to_front(restore).await;
+        app_log("open_tracker: profile tab kept active");
     }
     Ok(true)
 }

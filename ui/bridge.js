@@ -278,6 +278,19 @@
       return null;
     },
 
+    async recentPlayersGet() {
+      if (isTauri) {
+        try {
+          const res = await invoke('recent_players_get');
+          return Array.isArray(res) ? res : [];
+        } catch (err) {
+          console.error('recent_players_get failed:', err);
+          return [];
+        }
+      }
+      return [];
+    },
+
     // One-time migration of notes saved by older builds in localStorage (WebView2)
     // into the Rust JSON store (`notes.json`).
     async migrateLegacyNotes() {

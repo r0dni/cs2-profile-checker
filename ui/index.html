@@ -14,6 +14,7 @@
         <h1 data-i18n="appTitle">CS2 Profile Checker</h1>
       </div>
       <div class="header-actions">
+        <button id="recentHeaderBtn" class="icon-btn" title="Недавние игроки">👥</button>
         <button id="aboutBtn" class="icon-btn" title="О программе / Contact">ℹ️</button>
         <button id="detachBtn" class="icon-btn" title="Открыть в отдельном окне">↗️</button>
         <button id="settingsBtn" class="icon-btn" title="Настройки">⚙️</button>
@@ -262,6 +263,17 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal with the last 20 players known to the app -->
+  <div id="recentModal" class="modal hidden">
+    <div class="modal-content recent-modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="recentModalTitle">Недавние игроки</h2>
+        <button id="closeRecentModalBtn" class="close-btn">✕</button>
+      </div>
+      <div id="recentListContainer" class="recent-list"></div>
     </div>
   </div>
 

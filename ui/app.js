@@ -222,7 +222,13 @@ const i18n = {
     hotkeyToggleWindow: "Показать/скрыть окно приложения (работает даже в игре)",
     hotkeyOverlaySave: "Сохранить заметку в панели поверх профиля Steam",
     hotkeysHint: "Если Ctrl+Shift+F8 уже занята другой программой, приложение автоматически пробует Ctrl+Alt+F8, затем F9. Клик по иконке в трее также показывает/скрывает окно.",
-    recentBtn: "👥 Недавние"
+    recentBtn: "👥 Недавние",
+    recentBtnTitle: "Недавние игроки",
+    recentModalTitle: "Недавние игроки",
+    recentEmpty: "Недавних игроков пока нет. Откройте профиль или сыграйте матч.",
+    recentLoading: "Загрузка...",
+    viewSourceMatch: "матч",
+    recentOpenHint: "Открыть профиль в приложении"
   },
   en: {
     appTitle: "CS2 Profile Checker",
@@ -323,7 +329,13 @@ const i18n = {
     hotkeyToggleWindow: "Show/hide the app window (works in-game too)",
     hotkeyOverlaySave: "Save the note in the panel over the Steam profile",
     hotkeysHint: "If Ctrl+Shift+F8 is taken by another app, the app falls back to Ctrl+Alt+F8, then F9. Clicking the tray icon also toggles the window.",
-    recentBtn: "👥 Recent"
+    recentBtn: "👥 Recent",
+    recentBtnTitle: "Recent players",
+    recentModalTitle: "Recent players",
+    recentEmpty: "No recent players yet. Open a profile or play a match.",
+    recentLoading: "Loading...",
+    viewSourceMatch: "match",
+    recentOpenHint: "Open profile in the app"
   }
 };
 
@@ -438,6 +450,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const notesListContainer = document.getElementById('notesListContainer');
   const notesTabNotesBtn = document.getElementById('notesTabNotesBtn');
   const notesTabViewedBtn = document.getElementById('notesTabViewedBtn');
+  const recentModal = document.getElementById('recentModal');
+  const closeRecentModalBtn = document.getElementById('closeRecentModalBtn');
+  const recentListContainer = document.getElementById('recentListContainer');
+  const recentHeaderBtn = document.getElementById('recentHeaderBtn');
 
   // Tabs
   const profileTabBtn = document.getElementById('profileTabBtn');
@@ -717,6 +733,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (dict.notePlaceholder) playerNote.placeholder = dict.notePlaceholder;
     if (dict.tagNamePlaceholder) newTagName.placeholder = dict.tagNamePlaceholder;
     if (dict.searchPlaceholder) modalSearchInput.placeholder = dict.searchPlaceholder;
+    if (dict.recentBtnTitle && recentHeaderBtn) recentHeaderBtn.title = dict.recentBtnTitle;
   }
 
   langSelect.addEventListener('change', () => {
@@ -1170,6 +1187,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function viewSourceLabel(source) {
     const dict = i18n[currentLang] || i18n.ru;
+    if (source === 'match') return dict.viewSourceMatch || 'матч';
     if (source === 'overlay') return dict.viewSourceOverlay || 'оверлей Steam';
     if (source === 'input') return dict.viewSourceInput || 'ввод ID';
     return source || '';
@@ -1558,16 +1576,109 @@ document.addEventListener('DOMContentLoaded', async () => {
     await handleRedirect(id => `https://csstats.gg/player/${id}`);
   });
 
+  function recentInitials(name) {
+    const chars = Array.from((name || '?').trim()).filter(Boolean);
+    if (!chars.length) return '?';
+    return chars.slice(0, 2).join('').toUpperCase();
+  }
+
+  async function renderRecentPlayers() {
+    if (!recentListContainer || !recentModal) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    recentListContainer.innerHTML = '';
+    const loading = document.createElement('div');
+    loading.className = 'recent-empty';
+    loading.textContent = dict.recentLoading || 'Загрузка...';
+    recentListContainer.appendChild(loading);
+
+    let items = [];
+    if (window.CS2 && window.CS2.recentPlayersGet) {
+      try {
+        const res = await window.CS2.recentPlayersGet();
+        if (Array.isArray(res)) items = res;
+      } catch (err) {
+        console.error('recentPlayersGet failed:', err);
+      }
+    }
+
+    recentListContainer.innerHTML = '';
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'recent-empty';
+      empty.textContent = dict.recentEmpty || 'Недавних игроков пока нет.';
+      recentListContainer.appendChild(empty);
+      return;
+    }
+
+    items.forEach(item => {
+      const sid = String(item.steamid || '');
+      if (!/^\d{17}$/.test(sid)) return;
+      const displayName = String(item.name || '').trim() || sid;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'recent-card';
+      card.title = dict.recentOpenHint || 'Открыть профиль в приложении';
+
+      const avatar = document.createElement('div');
+      avatar.className = 'recent-avatar';
+      avatar.textContent = recentInitials(displayName);
+
+      const main = document.createElement('div');
+      main.className = 'recent-main';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'recent-name';
+      nameEl.textContent = displayName;
+      main.appendChild(nameEl);
+
+      const metaParts = [];
+      if (item.lastSeenAt) metaParts.push(formatViewDate(item.lastSeenAt));
+      if (item.source) metaParts.push(viewSourceLabel(item.source));
+      if (item.mode) metaParts.push(String(item.mode));
+      if (item.map) metaParts.push(String(item.map).replace(/^(de_|cs_|ar_|fy_)/i, '').toUpperCase());
+      const metaEl = document.createElement('div');
+      metaEl.className = 'recent-meta';
+      metaEl.textContent = metaParts.join(' · ');
+      main.appendChild(metaEl);
+
+      const noteText = item.note ? String(item.note).trim() : '';
+      if (noteText) {
+        const noteEl = document.createElement('div');
+        noteEl.className = 'recent-note';
+        noteEl.textContent = noteText;
+        main.appendChild(noteEl);
+      }
+
+      card.appendChild(avatar);
+      card.appendChild(main);
+      card.addEventListener('click', async () => {
+        recentModal.classList.add('hidden');
+        profileTabBtn.click();
+        const url = `https://steamcommunity.com/profiles/${sid}`;
+        profileInput.value = url;
+        errorMsg.classList.add('hidden');
+        profileInput.classList.remove('error');
+        await processInputAndLoad(url, false, 'input');
+      });
+      recentListContainer.appendChild(card);
+    });
+  }
+
+  function openRecentModal() {
+    if (!recentModal) return;
+    recentModal.classList.remove('hidden');
+    renderRecentPlayers();
+  }
+
   const recentSteamBtn = document.getElementById('recentSteamBtn');
-  if (recentSteamBtn) {
-    recentSteamBtn.addEventListener('click', async () => {
-      const rawValue = profileInput.value.trim();
-      const identifier = rawValue ? await resolveToSteamID64(rawValue) : null;
-      const base = identifier
-        ? `https://steamcommunity.com/profiles/${identifier}`
-        : 'https://steamcommunity.com/my';
-      const url = `${base}/friends/coplay/`;
-      window.CS2.openTracker(url);
+  if (recentSteamBtn) recentSteamBtn.addEventListener('click', openRecentModal);
+  if (recentHeaderBtn) recentHeaderBtn.addEventListener('click', openRecentModal);
+  if (closeRecentModalBtn) {
+    closeRecentModalBtn.addEventListener('click', () => recentModal.classList.add('hidden'));
+  }
+  if (recentModal) {
+    recentModal.addEventListener('click', (e) => {
+      if (e.target === recentModal) recentModal.classList.add('hidden');
     });
   }
 
@@ -2271,7 +2382,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.11.2</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.12.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

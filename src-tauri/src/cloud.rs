@@ -104,7 +104,7 @@ impl CloudSync {
         let config = load_config(&path);
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
-            .user_agent("CS2ProfileChecker/1.11.2")
+            .user_agent("CS2ProfileChecker/1.12")
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
