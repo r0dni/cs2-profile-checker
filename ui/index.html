@@ -208,6 +208,29 @@
         </div>
 
         <div class="setting-item">
+          <label data-i18n="cloudTitle">Облачная синхронизация (Яндекс.Диск)</label>
+          <div class="api-key-group">
+            <label class="cloud-sync-toggle">
+              <input type="checkbox" id="yandexSyncEnabled">
+              <span data-i18n="yandexSyncEnable">Автосинхронизация с Яндекс.Диском</span>
+            </label>
+            <label class="api-key-label" for="yandexTokenInput" data-i18n="yandexTokenLabel">OAuth-токен Яндекс.Диска</label>
+            <div class="input-password-row">
+              <input type="password" id="yandexTokenInput" placeholder="OAuth-токен..." autocomplete="off">
+              <button type="button" id="toggleYandexTokenBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
+            </div>
+            <div class="api-key-help" data-i18n="yandexSyncHelp">Заметки, история просмотров и теги сохраняются в папке «CS2 Profile Checker». API-ключи и токен в облако не отправляются.</div>
+            <div class="api-key-row">
+              <button type="button" id="yandexCheckBtn" class="api-key-check-btn" data-i18n="checkKeyBtn">Проверить</button>
+              <button type="button" id="yandexSyncBtn" class="api-key-check-btn" data-i18n="syncNowBtn">Синхронизировать</button>
+              <button type="button" class="api-key-link-btn" data-url="https://yandex.ru/dev/disk/api/concepts/quickstart.html" data-i18n="yandexTokenLinkBtn">Как получить токен</button>
+            </div>
+            <div id="yandexSyncStatus" class="api-key-status"></div>
+            <div id="yandexSyncDetails" class="api-key-help"></div>
+          </div>
+        </div>
+
+        <div class="setting-item">
           <label data-i18n="tagsManagerLabel">Конструктор тегов</label>
           <div id="customTagsList" class="custom-tags-list">
             <!-- Active tags with delete buttons -->

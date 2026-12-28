@@ -204,6 +204,44 @@
       return null;
     },
 
+    async cloudGetConfig() {
+      if (isTauri) {
+        try {
+          return await invoke('cloud_get_config');
+        } catch (err) {
+          console.error('cloud_get_config failed:', err);
+          return null;
+        }
+      }
+      return null;
+    },
+
+    async cloudSetConfig(enabled, token) {
+      if (isTauri) {
+        return await invoke('cloud_set_config', {
+          enabled: !!enabled,
+          token: String(token || '')
+        });
+      }
+      return null;
+    },
+
+    async cloudCheckToken(token) {
+      if (isTauri) {
+        return await invoke('cloud_check_token', {
+          token: String(token || '')
+        });
+      }
+      return null;
+    },
+
+    async cloudSyncNow() {
+      if (isTauri) {
+        return await invoke('cloud_sync_now');
+      }
+      return null;
+    },
+
     async notesGetAll() {
       return await notesGetAllInternal();
     },

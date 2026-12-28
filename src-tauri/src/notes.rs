@@ -1,6 +1,7 @@
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use crate::util::{app_log, data_dir};
@@ -10,6 +11,7 @@ use crate::util::{app_log, data_dir};
 pub struct NotesStore {
     path: PathBuf,
     data: Mutex<Map<String, Value>>,
+    revision: AtomicU64,
 }
 
 impl Default for NotesStore {
@@ -26,7 +28,24 @@ impl NotesStore {
         Self {
             path,
             data: Mutex::new(data),
+            revision: AtomicU64::new(0),
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_path(path: PathBuf) -> Self {
+        let data = load_notes(&path);
+        Self {
+            path,
+            data: Mutex::new(data),
+            revision: AtomicU64::new(0),
+        }
+    }
+
+    /// Monotonic local change counter used by cloud auto-sync to notice edits
+    /// made from the UI, the overlay panel or GSI.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
     }
 
     pub fn get_all(&self) -> Value {
@@ -59,6 +78,19 @@ impl NotesStore {
             for (key, value) in entries {
                 map.insert(key, value);
             }
+        }
+        self.persist()
+    }
+
+    /// Replace the whole notes map (used by cloud sync after merging a remote
+    /// snapshot). Does nothing when the data is identical.
+    pub fn replace_all(&self, data: Map<String, Value>) -> Result<(), String> {
+        {
+            let mut map = self.data.lock().unwrap();
+            if *map == data {
+                return Ok(());
+            }
+            *map = data;
         }
         self.persist()
     }
@@ -178,7 +210,10 @@ impl NotesStore {
         fs::rename(&tmp, &self.path).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             e.to_string()
-        })
+        })?;
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 }
 

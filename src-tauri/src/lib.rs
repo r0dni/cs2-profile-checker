@@ -1,4 +1,5 @@
 mod cdp;
+mod cloud;
 mod commands;
 mod gsi;
 mod notes;
@@ -19,6 +20,7 @@ pub struct AppState {
     pub overlay: Arc<overlay::OverlayState>,
     pub notes: Arc<notes::NotesStore>,
     pub tags: Arc<tags::TagsStore>,
+    pub cloud: Arc<cloud::CloudSync>,
 }
 
 pub fn position_window_on_secondary_monitor(window: &tauri::WebviewWindow) {
@@ -126,6 +128,7 @@ pub fn run() {
     let player_info = Arc::new(player_info::PlayerInfoService::new());
     let notes_store = Arc::new(notes::NotesStore::new());
     let tags_store = Arc::new(tags::TagsStore::new());
+    let cloud_store = Arc::new(cloud::CloudSync::new());
     let gsi_state = Arc::new(gsi::GsiState::new(
         gsi_token,
         player_info.clone(),
@@ -138,6 +141,9 @@ pub fn run() {
     let notes_for_setup = notes_store.clone();
     let tags_for_setup = tags_store.clone();
     let player_info_for_setup = player_info.clone();
+    let cloud_for_setup = cloud_store.clone();
+    let notes_for_cloud = notes_store.clone();
+    let tags_for_cloud = tags_store.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -163,6 +169,7 @@ pub fn run() {
             overlay: overlay_state,
             notes: notes_store,
             tags: tags_store,
+            cloud: cloud_store,
         })
         .setup(move |app| {
             gsi::spawn_server(gsi_for_setup.clone(), gsi_port);
@@ -172,6 +179,11 @@ pub fn run() {
                 notes_for_setup.clone(),
                 tags_for_setup.clone(),
                 player_info_for_setup.clone(),
+            );
+            cloud::spawn_auto_sync(
+                cloud_for_setup.clone(),
+                notes_for_cloud.clone(),
+                tags_for_cloud.clone(),
             );
 
             let toggle_item =
@@ -256,6 +268,10 @@ pub fn run() {
             commands::get_custom_tags,
             commands::set_custom_tags,
             commands::check_api_key,
+            commands::cloud_get_config,
+            commands::cloud_set_config,
+            commands::cloud_check_token,
+            commands::cloud_sync_now,
             commands::get_player_info,
             commands::resolve_steam_id,
             commands::get_steam_nickname,

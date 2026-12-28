@@ -86,7 +86,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.10")
+        .user_agent("CS2ProfileChecker/1.11")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
@@ -132,6 +132,34 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
         }
         _ => Err("Unknown key kind".to_string()),
     }
+}
+
+#[tauri::command]
+pub fn cloud_get_config(state: State<'_, AppState>) -> Value {
+    state.cloud.public_config()
+}
+
+#[tauri::command]
+pub fn cloud_set_config(
+    state: State<'_, AppState>,
+    enabled: bool,
+    token: String,
+) -> Result<Value, String> {
+    state.cloud.set_config(enabled, &token)
+}
+
+#[tauri::command]
+pub async fn cloud_check_token(state: State<'_, AppState>, token: String) -> Result<Value, String> {
+    let cloud = state.cloud.clone();
+    Ok(cloud.check_token(&token).await)
+}
+
+#[tauri::command]
+pub async fn cloud_sync_now(state: State<'_, AppState>) -> Result<Value, String> {
+    let cloud = state.cloud.clone();
+    let notes = state.notes.clone();
+    let tags = state.tags.clone();
+    Ok(cloud.sync_now(&notes, &tags).await)
 }
 
 #[tauri::command]

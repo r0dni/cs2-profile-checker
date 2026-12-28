@@ -194,6 +194,30 @@ const i18n = {
     keyValid: "Ключ работает",
     keyInvalid: "Ключ не принят",
     keyCheckFailed: "Проверка недоступна",
+    cloudTitle: "Облачная синхронизация (Яндекс.Диск)",
+    yandexSyncEnable: "Автосинхронизация с Яндекс.Диском",
+    yandexTokenLabel: "OAuth-токен Яндекс.Диска",
+    yandexSyncHelp: "Заметки, история просмотров и теги сохраняются в папке «CS2 Profile Checker». API-ключи и токен в облако не отправляются.",
+    syncNowBtn: "Синхронизировать",
+    yandexTokenLinkBtn: "Как получить токен",
+    cloudCheckingToken: "Проверяю токен...",
+    cloudTokenEmpty: "Сначала вставьте OAuth-токен",
+    cloudTokenValid: "Токен работает",
+    cloudTokenInvalid: "Токен не принят",
+    cloudCheckFailed: "Проверка недоступна",
+    cloudSyncing: "Синхронизация...",
+    cloudSynced: "Синхронизировано",
+    cloudSyncFailed: "Ошибка синхронизации",
+    cloudAutoOff: "Автосинхронизация выключена",
+    cloudLastSync: "Последняя синхронизация: ",
+    cloudNeverSynced: "Синхронизация ещё не выполнялась",
+    cloudCounts: "Заметок: {notes}, тегов: {tags}",
+    cloudErrorNoToken: "Токен не указан",
+    cloudErrorInvalidToken: "Токен не принят Яндексом",
+    cloudErrorForbidden: "Недостаточно прав токена (нужны cloud_api:disk.read, write, info)",
+    cloudErrorNetwork: "Нет связи с Яндекс.Диском",
+    cloudErrorInvalidRemote: "Файл в облаке повреждён — синхронизация остановлена, данные не перезаписаны",
+    cloudErrorGeneric: "Не удалось синхронизировать",
     recentBtn: "👥 Недавние"
   },
   en: {
@@ -267,6 +291,30 @@ const i18n = {
     keyValid: "Key works",
     keyInvalid: "Key not accepted",
     keyCheckFailed: "Check unavailable",
+    cloudTitle: "Cloud Sync (Yandex.Disk)",
+    yandexSyncEnable: "Auto-sync with Yandex.Disk",
+    yandexTokenLabel: "Yandex.Disk OAuth token",
+    yandexSyncHelp: "Notes, view history and tags are stored in the “CS2 Profile Checker” folder. API keys and the token are never uploaded.",
+    syncNowBtn: "Sync now",
+    yandexTokenLinkBtn: "How to get a token",
+    cloudCheckingToken: "Checking token...",
+    cloudTokenEmpty: "Paste an OAuth token first",
+    cloudTokenValid: "Token works",
+    cloudTokenInvalid: "Token not accepted",
+    cloudCheckFailed: "Check unavailable",
+    cloudSyncing: "Syncing...",
+    cloudSynced: "Synced",
+    cloudSyncFailed: "Sync failed",
+    cloudAutoOff: "Auto-sync is off",
+    cloudLastSync: "Last sync: ",
+    cloudNeverSynced: "Not synced yet",
+    cloudCounts: "Notes: {notes}, tags: {tags}",
+    cloudErrorNoToken: "Token is not set",
+    cloudErrorInvalidToken: "Token was rejected by Yandex",
+    cloudErrorForbidden: "Token lacks permissions (cloud_api:disk.read, write, info)",
+    cloudErrorNetwork: "Cannot reach Yandex.Disk",
+    cloudErrorInvalidRemote: "Cloud file is damaged — sync stopped, data not overwritten",
+    cloudErrorGeneric: "Sync failed",
     recentBtn: "👥 Recent"
   }
 };
@@ -500,6 +548,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   const faceitKeyStatus = document.getElementById('faceitKeyStatus');
   const steamKeyStatus = document.getElementById('steamKeyStatus');
 
+  // Yandex.Disk cloud sync controls
+  const yandexSyncEnabled = document.getElementById('yandexSyncEnabled');
+  const yandexTokenInput = document.getElementById('yandexTokenInput');
+  const toggleYandexTokenBtn = document.getElementById('toggleYandexTokenBtn');
+  const yandexCheckBtn = document.getElementById('yandexCheckBtn');
+  const yandexSyncBtn = document.getElementById('yandexSyncBtn');
+  const yandexSyncStatus = document.getElementById('yandexSyncStatus');
+  const yandexSyncDetails = document.getElementById('yandexSyncDetails');
+
   const customTagsList = document.getElementById('customTagsList');
   const newTagName = document.getElementById('newTagName');
   const newTagColor = document.getElementById('newTagColor');
@@ -580,14 +637,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (res.language) currentLang = res.language;
     if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
     if (res.auto_open_trackers) autoOpenSettings = { ...autoOpenSettings, ...res.auto_open_trackers };
-    if (res.custom_tags && Array.isArray(res.custom_tags)) customTags = res.custom_tags;
-    if (!Array.isArray(res.custom_tags) && window.CS2 && window.CS2.getCustomTags) {
+    // In the desktop app `tags.json` (Rust) is the source of truth so cloud
+    // sync changes are not overwritten by a stale localStorage copy.
+    let backendTagsLoaded = false;
+    if (window.CS2 && window.CS2.isTauri && window.CS2.getCustomTags) {
       try {
         const backendTags = await window.CS2.getCustomTags();
-        if (Array.isArray(backendTags) && backendTags.length) customTags = backendTags;
+        if (Array.isArray(backendTags)) {
+          customTags = backendTags;
+          backendTagsLoaded = true;
+          storage.set({ custom_tags: customTags });
+        }
       } catch (e) {
         console.error('getCustomTags failed:', e);
       }
+    }
+    if (!backendTagsLoaded && res.custom_tags && Array.isArray(res.custom_tags)) {
+      customTags = res.custom_tags;
     }
 
     langSelect.value = currentLang;
@@ -613,6 +679,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderCustomTagsSettings();
     await syncCustomTagsToBackend();
     await initAutostartControl();
+    await refreshCloudConfig();
 
     if (autoPasteEnabled) {
       try {
@@ -851,9 +918,235 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  function cloudErrorText(code) {
+    const dict = i18n[currentLang] || i18n.ru;
+    const map = {
+      no_token: dict.cloudErrorNoToken,
+      invalid_token: dict.cloudErrorInvalidToken,
+      forbidden: dict.cloudErrorForbidden,
+      network: dict.cloudErrorNetwork,
+      invalid_remote_json: dict.cloudErrorInvalidRemote
+    };
+    if (map[code]) return map[code];
+    if (code && String(code).startsWith('http_')) {
+      return `${dict.cloudErrorGeneric} (HTTP ${String(code).slice(5)})`;
+    }
+    return dict.cloudErrorGeneric;
+  }
+
+  function showCloudStatus(text, isError) {
+    if (!yandexSyncStatus) return;
+    yandexSyncStatus.textContent = text || '';
+    yandexSyncStatus.style.color = isError ? '#ff6b6b' : (text && text.startsWith('✓') ? '#4cd137' : '');
+  }
+
+  function renderCloudDetails(cfg) {
+    if (!yandexSyncDetails) return;
+    if (!cfg) {
+      yandexSyncDetails.textContent = '';
+      return;
+    }
+    const dict = i18n[currentLang] || i18n.ru;
+    const parts = [];
+    if (cfg.lastSyncAt) {
+      const when = formatViewDate(cfg.lastSyncAt);
+      parts.push(`${dict.cloudLastSync}${when}`);
+    } else {
+      parts.push(dict.cloudNeverSynced);
+    }
+    if (cfg.lastStatus === 'error' && cfg.lastError) {
+      parts.push(`${dict.cloudSyncFailed}: ${cloudErrorText(cfg.lastError)}`);
+    }
+    yandexSyncDetails.textContent = parts.join(' · ');
+  }
+
+  async function refreshCloudConfig() {
+    if (!window.CS2 || !window.CS2.cloudGetConfig) return null;
+    try {
+      const cfg = await window.CS2.cloudGetConfig();
+      if (!cfg) return null;
+      if (yandexSyncEnabled) yandexSyncEnabled.checked = !!cfg.enabled;
+      if (yandexTokenInput && document.activeElement !== yandexTokenInput) {
+        yandexTokenInput.value = cfg.token || '';
+      }
+      renderCloudDetails(cfg);
+      if (cfg.lastStatus === 'error' && cfg.lastError) {
+        const dict = i18n[currentLang] || i18n.ru;
+        showCloudStatus(`${dict.cloudSyncFailed}: ${cloudErrorText(cfg.lastError)}`, true);
+      }
+      return cfg;
+    } catch (err) {
+      console.error('cloudGetConfig failed:', err);
+      return null;
+    }
+  }
+
+  async function saveCloudConfig(enabled, token) {
+    if (!window.CS2 || !window.CS2.cloudSetConfig) return null;
+    try {
+      return await window.CS2.cloudSetConfig(enabled, token);
+    } catch (err) {
+      console.error('cloudSetConfig failed:', err);
+      throw err;
+    }
+  }
+
+  async function refreshCustomTagsFromBackend() {
+    if (!window.CS2 || !window.CS2.isTauri || !window.CS2.getCustomTags) return;
+    try {
+      const backendTags = await window.CS2.getCustomTags();
+      if (Array.isArray(backendTags)) {
+        customTags = backendTags;
+        storage.set({ custom_tags: customTags });
+        renderQuickTags();
+        renderCustomTagsSettings();
+      }
+    } catch (err) {
+      console.error('refreshCustomTagsFromBackend failed:', err);
+    }
+  }
+
+  async function checkYandexToken() {
+    const dict = i18n[currentLang] || i18n.ru;
+    const token = (yandexTokenInput.value || '').trim();
+    if (!token) {
+      showCloudStatus(dict.cloudTokenEmpty, true);
+      return;
+    }
+    if (!window.CS2 || !window.CS2.cloudCheckToken) {
+      showCloudStatus(dict.cloudCheckFailed, true);
+      return;
+    }
+    yandexCheckBtn.disabled = true;
+    showCloudStatus(dict.cloudCheckingToken, false);
+    try {
+      await saveCloudConfig(!!(yandexSyncEnabled && yandexSyncEnabled.checked), token);
+      const res = await window.CS2.cloudCheckToken(token);
+      if (res && res.ok) {
+        showCloudStatus(`✓ ${res.message || dict.cloudTokenValid}`, false);
+        const cfg = await window.CS2.cloudGetConfig();
+        renderCloudDetails(cfg);
+      } else {
+        const detail = res && res.message && res.message !== res.code ? ` (${res.message})` : '';
+        showCloudStatus(`${cloudErrorText(res && res.code)}${detail}`, true);
+      }
+    } catch (err) {
+      showCloudStatus(`${dict.cloudCheckFailed}${err ? ` (${err})` : ''}`, true);
+    } finally {
+      yandexCheckBtn.disabled = false;
+    }
+  }
+
+  async function syncYandexNow(autoEnable = true) {
+    const dict = i18n[currentLang] || i18n.ru;
+    const token = (yandexTokenInput.value || '').trim();
+    if (!token) {
+      showCloudStatus(dict.cloudTokenEmpty, true);
+      return;
+    }
+    if (!window.CS2 || !window.CS2.cloudSyncNow) {
+      showCloudStatus(dict.cloudCheckFailed, true);
+      return;
+    }
+    yandexSyncBtn.disabled = true;
+    yandexCheckBtn.disabled = true;
+    showCloudStatus(dict.cloudSyncing, false);
+    try {
+      await saveCloudConfig(!!(yandexSyncEnabled && yandexSyncEnabled.checked), token);
+      const res = await window.CS2.cloudSyncNow();
+      if (res && res.ok) {
+        if (autoEnable && yandexSyncEnabled && !yandexSyncEnabled.checked) {
+          yandexSyncEnabled.checked = true;
+          await saveCloudConfig(true, token);
+        }
+        const counts = currentLang === 'en'
+          ? `Notes: ${res.notesCount}, tags: ${res.tagsCount}`
+          : `Заметок: ${res.notesCount}, тегов: ${res.tagsCount}`;
+        showCloudStatus(`✓ ${dict.cloudSynced} · ${counts}`, false);
+        const cfg = await window.CS2.cloudGetConfig();
+        renderCloudDetails(cfg);
+        await refreshCustomTagsFromBackend();
+        if (currentProfileIdentifier) loadNoteForIdentifier(currentProfileIdentifier);
+      } else {
+        const detail = res && res.message && res.message !== res.code ? ` (${res.message})` : '';
+        showCloudStatus(`${cloudErrorText(res && res.code)}${detail}`, true);
+        const cfg = await window.CS2.cloudGetConfig();
+        if (cfg) renderCloudDetails(cfg);
+      }
+    } catch (err) {
+      showCloudStatus(`${dict.cloudSyncFailed}${err ? ` (${err})` : ''}`, true);
+    } finally {
+      yandexSyncBtn.disabled = false;
+      yandexCheckBtn.disabled = false;
+    }
+  }
+
+  async function saveYandexTokenField() {
+    if (!yandexTokenInput) return;
+    const token = (yandexTokenInput.value || '').trim();
+    try {
+      if (!token && yandexSyncEnabled) yandexSyncEnabled.checked = false;
+      await saveCloudConfig(!!(yandexSyncEnabled && yandexSyncEnabled.checked), token);
+    } catch (err) {
+      console.error('Saving Yandex token failed:', err);
+    }
+  }
+
+  if (yandexSyncEnabled) {
+    yandexSyncEnabled.addEventListener('change', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      const token = (yandexTokenInput.value || '').trim();
+      if (yandexSyncEnabled.checked && !token) {
+        yandexSyncEnabled.checked = false;
+        showCloudStatus(dict.cloudTokenEmpty, true);
+        return;
+      }
+      try {
+        await saveCloudConfig(yandexSyncEnabled.checked, token);
+        if (yandexSyncEnabled.checked) {
+          await syncYandexNow(false);
+        } else {
+          showCloudStatus(dict.cloudAutoOff, false);
+        }
+      } catch (err) {
+        showCloudStatus(`${dict.cloudSyncFailed}${err ? ` (${err})` : ''}`, true);
+      }
+    });
+  }
+
+  if (yandexTokenInput) {
+    yandexTokenInput.addEventListener('change', saveYandexTokenField);
+    yandexTokenInput.addEventListener('blur', saveYandexTokenField);
+  }
+
+  if (toggleYandexTokenBtn && yandexTokenInput) {
+    toggleYandexTokenBtn.addEventListener('click', () => {
+      if (yandexTokenInput.type === 'password') {
+        yandexTokenInput.type = 'text';
+        toggleYandexTokenBtn.textContent = '🔒';
+      } else {
+        yandexTokenInput.type = 'password';
+        toggleYandexTokenBtn.textContent = '👁️';
+      }
+    });
+  }
+
+  if (yandexCheckBtn) {
+    yandexCheckBtn.addEventListener('click', () => {
+      checkYandexToken();
+    });
+  }
+  if (yandexSyncBtn) {
+    yandexSyncBtn.addEventListener('click', () => {
+      syncYandexNow(true);
+    });
+  }
+
   settingsBtn.addEventListener('click', () => {
     settingsModal.classList.remove('hidden');
     initAutostartControl();
+    refreshCloudConfig();
+    refreshCustomTagsFromBackend();
   });
   closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
   settingsModal.addEventListener('click', (e) => {
@@ -1093,6 +1386,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     storage.set({ custom_tags: customTags }, () => {
       renderQuickTags();
       renderCustomTagsSettings();
+      syncCustomTagsToBackend();
     });
   });
 
@@ -1422,7 +1716,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const importedData = JSON.parse(text);
       if (typeof importedData === 'object' && importedData !== null) {
-        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
         const notesToImport = {};
         Object.entries(importedData).forEach(([key, value]) => {
           if (!excludeKeys.includes(key)) notesToImport[key] = value;
@@ -1471,7 +1765,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.error('notesGetAll failed:', e);
     }
 
-    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
     const query = filterQuery.trim().toLowerCase();
     const entries = Object.keys(items)
       .filter(k => !excludeKeys.includes(k))
@@ -1969,7 +2263,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.10.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.11.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
