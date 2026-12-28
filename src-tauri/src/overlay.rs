@@ -155,7 +155,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
-    if (host && (host.dataset.panelVersion !== '4' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
+    if (host && (host.dataset.panelVersion !== '5' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
       host.remove();
       host = null;
     }
@@ -185,12 +185,15 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
         .tag[data-color="info"] { background:rgba(14,165,233,.1); border-color:rgba(14,165,233,.3); color:#38bdf8; }
         textarea.note { width:100%; min-height:64px; max-height:200px; box-sizing:border-box; resize:vertical; background:#151620; color:#f0f0f0; border:1px solid #3a3d52; border-radius:5px; padding:6px 8px; font-family:inherit; font-size:12.5px; line-height:1.4; outline:none; }
         textarea.note:focus { border-color:#ff9900; }
-        textarea.note[data-color="danger"] { background:rgba(239,68,68,.18); border-color:rgba(239,68,68,.75); color:#fecaca; }
-        textarea.note[data-color="warning"] { background:rgba(245,158,11,.15); border-color:rgba(245,158,11,.75); color:#fde68a; }
-        textarea.note[data-color="success"] { background:rgba(16,185,129,.15); border-color:rgba(16,185,129,.7); color:#a7f3d0; }
-        textarea.note[data-color="info"] { background:rgba(14,165,233,.15); border-color:rgba(14,165,233,.7); color:#bae6fd; }
-        textarea.note[data-color]:focus { box-shadow:0 0 0 1px rgba(255,255,255,.25); }
         textarea.note::placeholder { color:#7d7f90; font-style:italic; }
+        .card[data-color="danger"] { border-color:#ef4444; background:#3a1d22; box-shadow:0 8px 24px rgba(239,68,68,.35); }
+        .card[data-color="danger"] .hdr { background:#57262e; }
+        .card[data-color="warning"] { border-color:#f59e0b; background:#3b2e18; box-shadow:0 8px 24px rgba(245,158,11,.32); }
+        .card[data-color="warning"] .hdr { background:#5a441f; }
+        .card[data-color="success"] { border-color:#10b981; background:#17352d; box-shadow:0 8px 24px rgba(16,185,129,.3); }
+        .card[data-color="success"] .hdr { background:#1f5042; }
+        .card[data-color="info"] { border-color:#0ea5e9; background:#163044; box-shadow:0 8px 24px rgba(14,165,233,.3); }
+        .card[data-color="info"] .hdr { background:#1e4864; }
         .row { display:flex; align-items:center; gap:8px; margin-top:7px; }
         .save { background:#ff9900; color:#1a1b24; border:none; border-radius:5px; padding:5px 12px; font-weight:700; font-size:12px; cursor:pointer; }
         .save:hover { background:#ffab33; }
@@ -231,7 +234,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       const saveBtn = shadow.querySelector('[data-act="save"]');
       const statusEl = shadow.querySelector('.status');
       host.__cs2pc = { payload: P, dirty: false, saving: false };
-      host.dataset.panelVersion = '4';
+      host.dataset.panelVersion = '5';
       noteEl.addEventListener('input', () => {
         host.__cs2pc.dirty = true;
         statusEl.className = 'status';
@@ -357,8 +360,10 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
     }
     function applyNoteColor() {
       const color = noteTagColor(noteEl.value);
-      if (color) noteEl.setAttribute('data-color', color);
-      else noteEl.removeAttribute('data-color');
+      const cardEl = shadow.querySelector('.card');
+      if (!cardEl) return;
+      if (color) cardEl.setAttribute('data-color', color);
+      else cardEl.removeAttribute('data-color');
     }
     renderTags();
     renderMeta();
