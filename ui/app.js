@@ -3,6 +3,16 @@
   const GSI_PORT = 3000;
   const GSI_BASE_URL = `http://127.0.0.1:${GSI_PORT}`;
 
+  // Browser shortcuts (F3 find bar, F5, Ctrl+F, ...) are disabled for the
+  // WebView2 window via `browserAcceleratorKeys: false`; also block F3 in JS
+  // so regular browser/mock runs do not open the find bar either.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F3') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   /**
    * Fetch /player-info from local GSI server and render info badges into container.
    * Returns the parsed data object or null if unavailable.
@@ -153,6 +163,7 @@ const i18n = {
     updateDownloading: "Скачивание обновления",
     updateInstalling: "Установка обновления и перезапуск...",
     updateError: "Не удалось проверить обновления",
+    updateNoRelease: "Релиз с обновлениями ещё не опубликован на GitHub",
     updateInstallError: "Не удалось установить обновление",
     updateNotesLabel: "Что нового",
     autoOpenTitle: "Авто-открытие трекеров при вводе ID",
@@ -273,6 +284,7 @@ const i18n = {
     updateDownloading: "Downloading update",
     updateInstalling: "Installing update and restarting...",
     updateError: "Failed to check for updates",
+    updateNoRelease: "Update release is not published on GitHub yet",
     updateInstallError: "Failed to install update",
     updateNotesLabel: "What's new",
     autoOpenTitle: "Auto-open trackers on ID input",
@@ -852,6 +864,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateStatus.style.color = isError ? '#ff6b6b' : '';
   }
 
+  function friendlyUpdateError(raw) {
+    const text = String(raw || '');
+    const dict = i18n[currentLang] || i18n.ru;
+    if (/release JSON|valid release|404|not found/i.test(text)) {
+      return dict.updateNoRelease || 'Релиз с обновлениями ещё не опубликован на GitHub';
+    }
+    return text || dict.updateError;
+  }
+
   function renderUpdateDetails(info) {
     if (!updateDetails || !info) return;
     const dict = i18n[currentLang] || i18n.ru;
@@ -917,7 +938,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (res.error) {
         pendingUpdate = null;
         setUpdateButtonsState();
-        if (!auto) showUpdateStatus(`${dict.updateError}: ${res.error}`, true);
+        if (!auto) showUpdateStatus(`${dict.updateError}: ${friendlyUpdateError(res.error)}`, true);
         return;
       }
       if (res.available) {
@@ -936,7 +957,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     } catch (err) {
       console.error('Update check failed:', err);
-      if (!auto) showUpdateStatus(dict.updateError, true);
+      const message = err && err.message ? err.message : String(err || '');
+      if (!auto) showUpdateStatus(`${dict.updateError}${message ? ': ' + friendlyUpdateError(message) : ''}`, true);
     }
   }
 
@@ -2572,7 +2594,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.14.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.14.1</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
