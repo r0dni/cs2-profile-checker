@@ -1,6 +1,6 @@
 [package]
 name = "cs2-profile-checker"
-version = "1.14.2"
+version = "1.15.0"
 description = "CS2 Profile Checker desktop app (GSI server + Steam overlay profile detector)"
 authors = ["Rodni"]
 license = "MIT"
@@ -31,3 +31,4 @@ rfd = "0.15"
 open = "5"
 tokio-tungstenite = "0.30"
 futures-util = "0.3"
+keyring = "3"

@@ -127,9 +127,13 @@
       }
     },
 
-    async openTrackers(urls) {
+    async openTrackers(urls, options = {}) {
       if (isTauri) {
-        return await invoke('open_trackers_overlay', { urls: Array.isArray(urls) ? urls : [] });
+        return await invoke('open_trackers_overlay', {
+          urls: Array.isArray(urls) ? urls : [],
+          maxTabs: Math.max(0, Number(options && options.maxTabs) || 0),
+          closeOld: !!(options && options.closeOld)
+        });
       }
       return null;
     },
@@ -245,11 +249,12 @@
       return null;
     },
 
-    async cloudSetConfig(enabled, token) {
+    async cloudSetConfig(enabled, token, folder) {
       if (isTauri) {
         return await invoke('cloud_set_config', {
           enabled: !!enabled,
-          token: String(token || '')
+          token: String(token || ''),
+          folder: String(folder || '')
         });
       }
       return null;
@@ -307,6 +312,43 @@
       return null;
     },
 
+    async notesRestoreBackup() {
+      if (isTauri) {
+        try {
+          return await invoke('notes_restore_backup');
+        } catch (err) {
+          console.error('notes_restore_backup failed:', err);
+          return null;
+        }
+      }
+      return null;
+    },
+
+    async secureGetKey(kind) {
+      if (isTauri) {
+        try {
+          return await invoke('secure_get_key', { kind: String(kind || '') });
+        } catch (err) {
+          console.error('secure_get_key failed:', err);
+          return '';
+        }
+      }
+      return '';
+    },
+
+    async secureSetKey(kind, value) {
+      if (isTauri) {
+        try {
+          await invoke('secure_set_key', { kind: String(kind || ''), value: String(value || '') });
+          return true;
+        } catch (err) {
+          console.error('secure_set_key failed:', err);
+          return false;
+        }
+      }
+      return false;
+    },
+
     async recentPlayersGet() {
       if (isTauri) {
         try {
@@ -318,6 +360,42 @@
         }
       }
       return [];
+    },
+
+    async recentPlayersClear() {
+      if (isTauri) {
+        try {
+          return await invoke('recent_players_clear');
+        } catch (err) {
+          console.error('recent_players_clear failed:', err);
+          return false;
+        }
+      }
+      return false;
+    },
+
+    async overlayDiagnostics() {
+      if (isTauri) {
+        try {
+          return await invoke('overlay_diagnostics');
+        } catch (err) {
+          console.error('overlay_diagnostics failed:', err);
+          return null;
+        }
+      }
+      return null;
+    },
+
+    async readAppLogTail(lines) {
+      if (isTauri) {
+        try {
+          return await invoke('read_app_log_tail', { lines: Number(lines) || 150 });
+        } catch (err) {
+          console.error('read_app_log_tail failed:', err);
+          return '';
+        }
+      }
+      return '';
     },
 
     // One-time migration of notes saved by older builds in localStorage (WebView2)

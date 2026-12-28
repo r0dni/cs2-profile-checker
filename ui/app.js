@@ -22,16 +22,24 @@
     if (!steamId || !/^\d{17}$/.test(steamId)) return null;
     try {
       // Get stored API keys to forward to the backend
-      const keys = await new Promise(resolve => {
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], resolve);
-        } else {
-          resolve({
-            faceitApiKey: localStorage.getItem('faceitApiKey') || '',
-            steamApiKey: localStorage.getItem('steamApiKey') || ''
-          });
-        }
-      });
+      let keys;
+      if (window.CS2 && window.CS2.isTauri && window.CS2.secureGetKey) {
+        keys = {
+          faceitApiKey: secureApiKeys.faceitApiKey || '',
+          steamApiKey: secureApiKeys.steamApiKey || ''
+        };
+      } else {
+        keys = await new Promise(resolve => {
+          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.get(['faceitApiKey', 'steamApiKey'], resolve);
+          } else {
+            resolve({
+              faceitApiKey: localStorage.getItem('faceitApiKey') || '',
+              steamApiKey: localStorage.getItem('steamApiKey') || ''
+            });
+          }
+        });
+      }
 
       const info = await window.CS2.getPlayerInfo(
         steamId,
@@ -252,7 +260,95 @@ const i18n = {
     recentEmpty: "Недавних игроков пока нет. Откройте профиль или сыграйте матч.",
     recentLoading: "Загрузка...",
     viewSourceMatch: "матч",
-    recentOpenHint: "Открыть профиль в приложении"
+    recentOpenHint: "Открыть профиль в приложении",
+    exportCsvBtn: "📊 CSV",
+    exportMdBtn: "📝 MD",
+    snippetsTitle: "Шаблоны заметок",
+    snippetsManagerLabel: "Шаблоны заметок",
+    snippetPlaceholder: "Текст шаблона...",
+    notesSortUpdatedAt: "По свежести",
+    notesSortName: "По нику",
+    notesSortLastViewed: "По последнему просмотру",
+    notesSortFirstViewed: "По первому просмотру",
+    notesSortViewCount: "По числу просмотров",
+    notesSortSteamId: "По SteamID",
+    notesSortCreatedAt: "По дате добавления",
+    notesTagAll: "Все теги",
+    notesTagNone: "Без тега",
+    notesStatusAll: "Все",
+    notesStatusViewed: "Просмотренные",
+    notesStatusUnviewed: "Непросмотренные",
+    notesStatusViews3: "3+ просмотров",
+    notesPeriodAll: "За всё время",
+    notesPeriodToday: "Сегодня",
+    notesPeriodWeek: "7 дней",
+    notesPeriodMonth: "30 дней",
+    notesCountShown: "Показано {shown} из {total}",
+    notesNoMatch: "Ничего не найдено по фильтрам",
+    notesBulkSelected: "Выбрано: {n}",
+    notesBulkDelete: "Удалить",
+    notesBulkTagAdd: "+ тег",
+    notesBulkClear: "Снять",
+    noteOpenProfile: "Профиль Steam",
+    noteOpenTrackers: "Трекеры",
+    noteCopyId: "Копировать SteamID",
+    noteEdit: "Редактировать",
+    noteDelete: "Удалить",
+    noteSave: "Сохранить",
+    noteCancel: "Отмена",
+    noteHistory: "История ({n})",
+    noteRestore: "Откатить",
+    notePinned: "В избранное",
+    noteUnpinned: "Убрать из избранного",
+    noteCopied: "SteamID скопирован",
+    noteChangedAt: "Изменено: {date}",
+    noteViewedAt: "Просмотрен: {date}",
+    noteHistoryTitle: "История изменений",
+    autoOpenSkipViewedLabel: "Не открывать для уже просмотренных",
+    autoOpenCloseOldLabel: "Закрывать старые вкладки трекеров сверх лимита",
+    autoOpenMaxTabsLabel: "Максимум вкладок трекеров (0 — без лимита)",
+    appearanceTitle: "Внешний вид",
+    themeDark: "Тёмная",
+    themeLight: "Светлая",
+    pauseTrackingLabel: "Пауза слежения (оверлей и GSI)",
+    pausedStatus: "Слежение на паузе",
+    backupTitle: "Резервные копии заметок",
+    restoreBackupBtn: "Восстановить из бэкапа",
+    restoreBackupConfirm: "Заменить текущие заметки резервной копией notes.json.bak?",
+    restoreBackupDone: "Заметки восстановлены из бэкапа",
+    restoreBackupEmpty: "Резервная копия не найдена",
+    diagnosticsTitle: "Диагностика",
+    diagCheckOverlayBtn: "Проверить оверлей",
+    diagShowLogBtn: "Показать лог",
+    diagChecking: "Проверяю...",
+    diagOverlayOk: "CEF доступен: целей {targets}, окно оверлея {chrome}, профилей {profiles}, трекеров {trackers}",
+    diagOverlayUnavailable: "Steam CEF (порт 8080) недоступен",
+    diagLogEmpty: "Журнал пуст",
+    importPreviewTitle: "Импорт заметок",
+    importPreviewInfo: "Найдено заметок: {n}. Объединить с текущими или заменить текущие?",
+    importMergeBtn: "Объединить",
+    importReplaceBtn: "Заменить",
+    importCancelBtn: "Отмена",
+    importReplaced: "Заметки заменены",
+    recentClearBtn: "Очистить",
+    recentClearConfirm: "Очистить список недавних игроков?",
+    recentCleared: "Список очищен",
+    recentSearchPlaceholder: "Поиск по нику, SteamID, заметке...",
+    recentSortTime: "По времени",
+    recentSortName: "По имени",
+    liveFilterAll: "Все игроки",
+    liveFilterNoted: "С заметками",
+    liveFilterDanger: "Опасные",
+    liveSortDefault: "По умолчанию",
+    liveSortName: "По имени",
+    liveSortNoted: "Сначала с заметками",
+    matchSummary: "Знакомых: {noted} · с заметками: {tagged} · опасных: {danger}",
+    liveProfileBtn: "Профиль",
+    liveFilterEmpty: "Нет игроков по фильтру",
+    cloudFolderLabel: "Папка на Яндекс.Диске (необязательно)",
+    cloudFolderPlaceholder: "CS2 Profile Checker (по умолчанию)",
+    notesSortDirAsc: "По возрастанию",
+    notesSortDirDesc: "По убыванию"
   },
   en: {
     appTitle: "CS2 Profile Checker",
@@ -373,7 +469,95 @@ const i18n = {
     recentEmpty: "No recent players yet. Open a profile or play a match.",
     recentLoading: "Loading...",
     viewSourceMatch: "match",
-    recentOpenHint: "Open profile in the app"
+    recentOpenHint: "Open profile in the app",
+    exportCsvBtn: "📊 CSV",
+    exportMdBtn: "📝 MD",
+    snippetsTitle: "Note snippets",
+    snippetsManagerLabel: "Note snippets",
+    snippetPlaceholder: "Snippet text...",
+    notesSortUpdatedAt: "Newest first",
+    notesSortName: "By nickname",
+    notesSortLastViewed: "By last viewed",
+    notesSortFirstViewed: "By first viewed",
+    notesSortViewCount: "By view count",
+    notesSortSteamId: "By SteamID",
+    notesSortCreatedAt: "By date added",
+    notesTagAll: "All tags",
+    notesTagNone: "No tag",
+    notesStatusAll: "All",
+    notesStatusViewed: "Viewed",
+    notesStatusUnviewed: "Not viewed",
+    notesStatusViews3: "3+ views",
+    notesPeriodAll: "All time",
+    notesPeriodToday: "Today",
+    notesPeriodWeek: "7 days",
+    notesPeriodMonth: "30 days",
+    notesCountShown: "Showing {shown} of {total}",
+    notesNoMatch: "Nothing matches the filters",
+    notesBulkSelected: "Selected: {n}",
+    notesBulkDelete: "Delete",
+    notesBulkTagAdd: "+ tag",
+    notesBulkClear: "Clear",
+    noteOpenProfile: "Steam profile",
+    noteOpenTrackers: "Trackers",
+    noteCopyId: "Copy SteamID",
+    noteEdit: "Edit",
+    noteDelete: "Delete",
+    noteSave: "Save",
+    noteCancel: "Cancel",
+    noteHistory: "History ({n})",
+    noteRestore: "Restore",
+    notePinned: "Pin",
+    noteUnpinned: "Unpin",
+    noteCopied: "SteamID copied",
+    noteChangedAt: "Updated: {date}",
+    noteViewedAt: "Viewed: {date}",
+    noteHistoryTitle: "Change history",
+    autoOpenSkipViewedLabel: "Do not open for already viewed profiles",
+    autoOpenCloseOldLabel: "Close old tracker tabs above the limit",
+    autoOpenMaxTabsLabel: "Max tracker tabs (0 — no limit)",
+    appearanceTitle: "Appearance",
+    themeDark: "Dark",
+    themeLight: "Light",
+    pauseTrackingLabel: "Pause tracking (overlay and GSI)",
+    pausedStatus: "Tracking paused",
+    backupTitle: "Notes backups",
+    restoreBackupBtn: "Restore from backup",
+    restoreBackupConfirm: "Replace current notes with notes.json.bak?",
+    restoreBackupDone: "Notes restored from backup",
+    restoreBackupEmpty: "Backup not found",
+    diagnosticsTitle: "Diagnostics",
+    diagCheckOverlayBtn: "Check overlay",
+    diagShowLogBtn: "Show log",
+    diagChecking: "Checking...",
+    diagOverlayOk: "CEF available: targets {targets}, overlay windows {chrome}, profiles {profiles}, trackers {trackers}",
+    diagOverlayUnavailable: "Steam CEF (port 8080) is unavailable",
+    diagLogEmpty: "Log is empty",
+    importPreviewTitle: "Import notes",
+    importPreviewInfo: "Notes found: {n}. Merge with current notes or replace them?",
+    importMergeBtn: "Merge",
+    importReplaceBtn: "Replace",
+    importCancelBtn: "Cancel",
+    importReplaced: "Notes replaced",
+    recentClearBtn: "Clear",
+    recentClearConfirm: "Clear the recent players list?",
+    recentCleared: "List cleared",
+    recentSearchPlaceholder: "Search by nickname, SteamID, note...",
+    recentSortTime: "By time",
+    recentSortName: "By name",
+    liveFilterAll: "All players",
+    liveFilterNoted: "With notes",
+    liveFilterDanger: "Dangerous",
+    liveSortDefault: "Default",
+    liveSortName: "By name",
+    liveSortNoted: "With notes first",
+    matchSummary: "Known: {noted} · with notes: {tagged} · dangerous: {danger}",
+    liveProfileBtn: "Profile",
+    liveFilterEmpty: "No players match the filter",
+    cloudFolderLabel: "Yandex.Disk folder (optional)",
+    cloudFolderPlaceholder: "CS2 Profile Checker (default)",
+    notesSortDirAsc: "Ascending",
+    notesSortDirDesc: "Descending"
   }
 };
 
@@ -629,6 +813,53 @@ document.addEventListener('DOMContentLoaded', async () => {
   const newTagColor = document.getElementById('newTagColor');
   const addTagBtn = document.getElementById('addTagBtn');
 
+  // Notes filters, cards, snippets, import preview, appearance, diagnostics
+  const exportCsvBtn = document.getElementById('exportCsvBtn');
+  const exportMdBtn = document.getElementById('exportMdBtn');
+  const notesSortSelect = document.getElementById('notesSortSelect');
+  const notesSortDirBtn = document.getElementById('notesSortDirBtn');
+  const notesTagFilter = document.getElementById('notesTagFilter');
+  const notesStatusFilter = document.getElementById('notesStatusFilter');
+  const notesPeriodFilter = document.getElementById('notesPeriodFilter');
+  const notesFavFilter = document.getElementById('notesFavFilter');
+  const notesResetFiltersBtn = document.getElementById('notesResetFiltersBtn');
+  const notesCountLabel = document.getElementById('notesCountLabel');
+  const notesBulkBar = document.getElementById('notesBulkBar');
+  const notesBulkLabel = document.getElementById('notesBulkLabel');
+  const notesBulkDeleteBtn = document.getElementById('notesBulkDeleteBtn');
+  const notesBulkTagSelect = document.getElementById('notesBulkTagSelect');
+  const notesBulkTagBtn = document.getElementById('notesBulkTagBtn');
+  const notesBulkClearBtn = document.getElementById('notesBulkClearBtn');
+  const snippetButtons = document.getElementById('snippetButtons');
+  const snippetList = document.getElementById('snippetList');
+  const newSnippetInput = document.getElementById('newSnippetInput');
+  const addSnippetBtn = document.getElementById('addSnippetBtn');
+  const importPreviewModal = document.getElementById('importPreviewModal');
+  const closeImportPreviewBtn = document.getElementById('closeImportPreviewBtn');
+  const importPreviewInfo = document.getElementById('importPreviewInfo');
+  const importMergeBtn = document.getElementById('importMergeBtn');
+  const importReplaceBtn = document.getElementById('importReplaceBtn');
+  const importCancelBtn = document.getElementById('importCancelBtn');
+  const autoOpenSkipViewed = document.getElementById('autoOpenSkipViewed');
+  const autoOpenCloseOld = document.getElementById('autoOpenCloseOld');
+  const autoOpenMaxTabs = document.getElementById('autoOpenMaxTabs');
+  const themeSelect = document.getElementById('themeSelect');
+  const uiScaleSelect = document.getElementById('uiScaleSelect');
+  const pauseTrackingCheckbox = document.getElementById('pauseTrackingCheckbox');
+  const restoreBackupBtn = document.getElementById('restoreBackupBtn');
+  const restoreBackupStatus = document.getElementById('restoreBackupStatus');
+  const diagOverlayBtn = document.getElementById('diagOverlayBtn');
+  const diagLogBtn = document.getElementById('diagLogBtn');
+  const diagStatus = document.getElementById('diagStatus');
+  const diagLog = document.getElementById('diagLog');
+  const recentSearchInput = document.getElementById('recentSearchInput');
+  const recentSortSelect = document.getElementById('recentSortSelect');
+  const recentClearBtn = document.getElementById('recentClearBtn');
+  const liveFilterSelect = document.getElementById('liveFilterSelect');
+  const liveSortSelect = document.getElementById('liveSortSelect');
+  const matchSummary = document.getElementById('matchSummary');
+  const cloudFolderInput = document.getElementById('cloudFolderInput');
+
   let currentLang = 'ru';
   let autoPasteEnabled = true;
   let autoUpdateEnabled = true;
@@ -636,7 +867,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let pendingUpdate = null;
   let lastUpdateInfo = null;
   let updateCheckTimer = null;
-  let autoOpenSettings = { cstracker: false, cs2tracker: false, faceit: false, csstats: false };
+  let autoOpenSettings = { cstracker: false, cs2tracker: false, faceit: false, csstats: false, skipViewed: false, closeOld: false, maxTabs: 0 };
   let customTags = [...DEFAULT_TAGS];
   let debounceTimer = null;
   let lastAutoOpenedId = null;
@@ -647,6 +878,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   let lastRecordedViewKey = null;
   let lastRecordedViewAt = 0;
   let gsiPollInterval = null;
+
+  const NOTES_EXCLUDE_KEYS = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
+  const NOTE_TAG_PRIORITY = ['danger', 'warning', 'success', 'info'];
+  let notesPrefs = { sort: 'updatedAt', dir: 'desc', tag: 'all', status: 'all', period: 'all', favOnly: false };
+  try {
+    const savedPrefs = JSON.parse(localStorage.getItem('cs2pc_notes_prefs') || 'null');
+    if (savedPrefs && typeof savedPrefs === 'object') notesPrefs = { ...notesPrefs, ...savedPrefs };
+  } catch (e) {}
+  const selectedNoteKeys = new Set();
+  const expandedHistoryKeys = new Set();
+  let editingNoteKey = null;
+  let noteSnippets = [];
+  let pendingImportData = null;
+  let noteListScrollTop = 0;
+  let modalSearchTimer = null;
+  let recentSearchTimer = null;
+  let liveFilter = 'all';
+  let liveSort = 'default';
+  let lastGsiPlayers = [];
+  let pauseTracking = false;
+  let currentTheme = 'dark';
+  let currentScale = 100;
+  const secureApiKeys = { faceitApiKey: '', steamApiKey: '' };
+  try {
+    const savedLive = JSON.parse(localStorage.getItem('cs2pc_live_prefs') || 'null');
+    if (savedLive && typeof savedLive === 'object') {
+      liveFilter = savedLive.filter || 'all';
+      liveSort = savedLive.sort || 'default';
+    }
+  } catch (e) {}
 
   // Tab switching
   profileTabBtn.addEventListener('click', () => {
@@ -665,19 +926,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     startGsiPolling();
   });
 
+  if (liveFilterSelect) {
+    liveFilterSelect.value = liveFilter;
+    liveFilterSelect.addEventListener('change', () => {
+      liveFilter = liveFilterSelect.value;
+      saveLivePrefs();
+      renderLiveTeams(lastGsiPlayers);
+    });
+  }
+  if (liveSortSelect) {
+    liveSortSelect.value = liveSort;
+    liveSortSelect.addEventListener('change', () => {
+      liveSort = liveSortSelect.value;
+      saveLivePrefs();
+      renderLiveTeams(lastGsiPlayers);
+    });
+  }
+
   async function processInputAndLoad(inputVal, triggerOpen = false, source = 'input') {
     const resolvedId = await resolveToSteamID64(inputVal);
     if (resolvedId) {
+      let wasViewed = false;
+      try {
+        const existing = await window.CS2.notesGet(resolvedId);
+        const entry = existing && existing[resolvedId];
+        wasViewed = !!(entry && typeof entry === 'object' && (getEntryViewCount(entry) > 0 || getEntryViews(entry).length > 0));
+      } catch (e) {}
       await recordProfileView(resolvedId, source);
       loadNoteForIdentifier(resolvedId);
       if (triggerOpen) {
-        triggerAutoOpen(resolvedId, { source });
+        triggerAutoOpen(resolvedId, { source, wasViewed });
       }
     }
     return resolvedId;
   }
 
   async function applyOverlayProfileUrl(url) {
+    if (pauseTracking) return;
     if (!url || !url.includes('steamcommunity.com')) return;
     profileTabBtn.click();
     profileInput.value = url;
@@ -705,11 +990,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags', 'auto_update'], async (res) => {
+  storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags', 'auto_update', 'note_snippets', 'theme', 'ui_scale', 'pause_tracking'], async (res) => {
     if (res.language) currentLang = res.language;
     if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
     if (res.auto_update !== undefined) autoUpdateEnabled = res.auto_update;
     if (res.auto_open_trackers) autoOpenSettings = { ...autoOpenSettings, ...res.auto_open_trackers };
+    if (Array.isArray(res.note_snippets)) noteSnippets = res.note_snippets.filter(item => typeof item === 'string' && item.trim());
+    if (res.theme === 'light' || res.theme === 'dark') currentTheme = res.theme;
+    if (res.ui_scale !== undefined) {
+      const scale = Number(res.ui_scale);
+      if (Number.isFinite(scale) && scale >= 50 && scale <= 200) currentScale = scale;
+    }
+    if (res.pause_tracking !== undefined) pauseTracking = !!res.pause_tracking;
     // In the desktop app `tags.json` (Rust) is the source of truth so cloud
     // sync changes are not overwritten by a stale localStorage copy.
     let backendTagsLoaded = false;
@@ -736,6 +1028,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     autoOpenCs2tracker.checked = autoOpenSettings.cs2tracker;
     autoOpenFaceit.checked = autoOpenSettings.faceit;
     autoOpenCsstats.checked = autoOpenSettings.csstats;
+    if (autoOpenSkipViewed) autoOpenSkipViewed.checked = !!autoOpenSettings.skipViewed;
+    if (autoOpenCloseOld) autoOpenCloseOld.checked = !!autoOpenSettings.closeOld;
+    if (autoOpenMaxTabs) autoOpenMaxTabs.value = String(Number(autoOpenSettings.maxTabs) || 0);
+    if (themeSelect) themeSelect.value = currentTheme;
+    if (uiScaleSelect) uiScaleSelect.value = String(currentScale);
+    if (pauseTrackingCheckbox) pauseTrackingCheckbox.checked = pauseTracking;
 
     // Load API Keys from chrome.storage.local
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -749,9 +1047,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     applyI18n(currentLang);
+    applyAppearance();
+    syncNotesFilterControls();
+    renderSnippets();
     renderQuickTags();
     renderCustomTagsSettings();
     await syncCustomTagsToBackend();
+    await loadSecureApiKeys();
     await initAutostartControl();
     await initUpdateControls();
     await refreshCloudConfig();
@@ -784,7 +1086,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (dict.notePlaceholder) playerNote.placeholder = dict.notePlaceholder;
     if (dict.tagNamePlaceholder) newTagName.placeholder = dict.tagNamePlaceholder;
     if (dict.searchPlaceholder) modalSearchInput.placeholder = dict.searchPlaceholder;
+    if (dict.recentSearchPlaceholder && recentSearchInput) recentSearchInput.placeholder = dict.recentSearchPlaceholder;
+    if (dict.snippetPlaceholder && newSnippetInput) newSnippetInput.placeholder = dict.snippetPlaceholder;
     if (dict.recentBtnTitle && recentHeaderBtn) recentHeaderBtn.title = dict.recentBtnTitle;
+    applySelectOptionLabels(dict);
+    renderSnippets();
+    updateNotesBulkBar();
+    updateNotesSortDirButton();
     if (lastUpdateInfo) renderUpdateDetails(lastUpdateInfo);
   }
 
@@ -1021,7 +1329,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       cstracker: autoOpenCstracker.checked,
       cs2tracker: autoOpenCs2tracker.checked,
       faceit: autoOpenFaceit.checked,
-      csstats: autoOpenCsstats.checked
+      csstats: autoOpenCsstats.checked,
+      skipViewed: !!(autoOpenSkipViewed && autoOpenSkipViewed.checked),
+      closeOld: !!(autoOpenCloseOld && autoOpenCloseOld.checked),
+      maxTabs: Math.max(0, Math.min(30, parseInt(autoOpenMaxTabs ? autoOpenMaxTabs.value : '0', 10) || 0))
     };
     storage.set({ auto_open_trackers: autoOpenSettings });
   }
@@ -1030,6 +1341,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   autoOpenCs2tracker.addEventListener('change', saveAutoOpenSettings);
   autoOpenFaceit.addEventListener('change', saveAutoOpenSettings);
   autoOpenCsstats.addEventListener('change', saveAutoOpenSettings);
+  if (autoOpenSkipViewed) autoOpenSkipViewed.addEventListener('change', saveAutoOpenSettings);
+  if (autoOpenCloseOld) autoOpenCloseOld.addEventListener('change', saveAutoOpenSettings);
+  if (autoOpenMaxTabs) {
+    autoOpenMaxTabs.addEventListener('change', saveAutoOpenSettings);
+    autoOpenMaxTabs.addEventListener('blur', saveAutoOpenSettings);
+  }
 
   // API Keys password visibility toggle and auto-save
   let apiKeyStatusTimer = null;
@@ -1043,8 +1360,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 2000);
   }
 
+  async function loadSecureApiKeys() {
+    if (!window.CS2 || !window.CS2.isTauri || !window.CS2.secureGetKey) return;
+    try {
+      const [faceit, steam] = await Promise.all([
+        window.CS2.secureGetKey('faceit'),
+        window.CS2.secureGetKey('steam')
+      ]);
+      const legacyFaceit = localStorage.getItem('faceitApiKey') || '';
+      const legacySteam = localStorage.getItem('steamApiKey') || '';
+      const faceitValue = (faceit || legacyFaceit || '').trim();
+      const steamValue = (steam || legacySteam || '').trim();
+      secureApiKeys.faceitApiKey = faceitValue;
+      secureApiKeys.steamApiKey = steamValue;
+      if (legacyFaceit && !faceit) {
+        await window.CS2.secureSetKey('faceit', legacyFaceit);
+        localStorage.removeItem('faceitApiKey');
+      }
+      if (legacySteam && !steam) {
+        await window.CS2.secureSetKey('steam', legacySteam);
+        localStorage.removeItem('steamApiKey');
+      }
+      if (faceitApiKeyInput && faceitValue && !faceitApiKeyInput.value) faceitApiKeyInput.value = faceitValue;
+      if (steamApiKeyInput && steamValue && !steamApiKeyInput.value) steamApiKeyInput.value = steamValue;
+      if (faceitApiKeyInput && !faceitApiKeyInput.value && legacyFaceit) faceitApiKeyInput.value = legacyFaceit;
+      if (steamApiKeyInput && !steamApiKeyInput.value && legacySteam) steamApiKeyInput.value = legacySteam;
+    } catch (err) {
+      console.error('loadSecureApiKeys failed:', err);
+    }
+  }
+
   function saveApiKey(keyName, value) {
     const trimmed = value.trim();
+    const kind = keyName === 'faceitApiKey' ? 'faceit' : (keyName === 'steamApiKey' ? 'steam' : '');
+    if (window.CS2 && window.CS2.isTauri && window.CS2.secureSetKey && kind) {
+      secureApiKeys[keyName] = trimmed;
+      try { localStorage.removeItem(keyName); } catch (e) {}
+      window.CS2.secureSetKey(kind, trimmed).then(() => showApiKeySavedIndicator());
+      return;
+    }
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       chrome.storage.local.set({ [keyName]: trimmed }, () => {
         showApiKeySavedIndicator();
@@ -1192,6 +1546,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (cfg.lastStatus === 'error' && cfg.lastError) {
       parts.push(`${dict.cloudSyncFailed}: ${cloudErrorText(cfg.lastError)}`);
+    } else if (cfg.lastStatus === 'ok' && cfg.lastMessage) {
+      parts.push(String(cfg.lastMessage));
+    }
+    if (cfg.folder) {
+      parts.push(`📁 ${cfg.folder}`);
     }
     yandexSyncDetails.textContent = parts.join(' · ');
   }
@@ -1205,6 +1564,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (yandexTokenInput && document.activeElement !== yandexTokenInput) {
         yandexTokenInput.value = cfg.token || '';
       }
+      if (cloudFolderInput && document.activeElement !== cloudFolderInput) {
+        cloudFolderInput.value = cfg.folder || '';
+      }
       renderCloudDetails(cfg);
       if (cfg.lastStatus === 'error' && cfg.lastError) {
         const dict = i18n[currentLang] || i18n.ru;
@@ -1217,10 +1579,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  async function saveCloudConfig(enabled, token) {
+  async function saveCloudConfig(enabled, token, folder) {
     if (!window.CS2 || !window.CS2.cloudSetConfig) return null;
+    const folderValue = folder !== undefined ? folder : ((cloudFolderInput && cloudFolderInput.value) || '').trim();
     try {
-      return await window.CS2.cloudSetConfig(enabled, token);
+      return await window.CS2.cloudSetConfig(enabled, token, folderValue);
     } catch (err) {
       console.error('cloudSetConfig failed:', err);
       throw err;
@@ -1353,6 +1716,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (yandexTokenInput) {
     yandexTokenInput.addEventListener('change', saveYandexTokenField);
     yandexTokenInput.addEventListener('blur', saveYandexTokenField);
+  }
+  if (cloudFolderInput) {
+    const saveFolderField = async () => {
+      const token = (yandexTokenInput && yandexTokenInput.value || '').trim();
+      try {
+        await saveCloudConfig(!!(yandexSyncEnabled && yandexSyncEnabled.checked), token);
+      } catch (err) {
+        console.error('Saving cloud folder failed:', err);
+      }
+    };
+    cloudFolderInput.addEventListener('change', saveFolderField);
+    cloudFolderInput.addEventListener('blur', saveFolderField);
   }
 
   if (toggleYandexTokenBtn && yandexTokenInput) {
@@ -1494,7 +1869,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return urls;
   }
 
-  function openTrackerUrlsInOverlay(urls) {
+  function openTrackerUrlsInOverlay(urls, options = {}) {
     if (!urls.length) return Promise.resolve();
     trackerOpenQueue = trackerOpenQueue
       .catch(() => {})
@@ -1502,7 +1877,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
           let result;
           if (window.CS2 && window.CS2.openTrackers) {
-            result = await window.CS2.openTrackers(urls);
+            result = await window.CS2.openTrackers(urls, {
+              maxTabs: Math.max(0, Number(options.maxTabs ?? autoOpenSettings.maxTabs) || 0),
+              closeOld: !!(options.closeOld ?? autoOpenSettings.closeOld)
+            });
           } else if (window.CS2 && window.CS2.openTracker) {
             for (const url of urls) {
               await window.CS2.openTracker(url);
@@ -1538,12 +1916,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (identifier === lastAutoOpenedId) return;
       lastAutoOpenedId = identifier;
     }
+    if (autoOpenSettings.skipViewed && options.wasViewed) {
+      if (fromOverlay) hideTrackerNotice();
+      return;
+    }
     const urls = getEnabledTrackerUrls(identifier);
     if (!urls.length) {
       if (fromOverlay) hideTrackerNotice();
       return;
     }
-    openTrackerUrlsInOverlay(urls);
+    openTrackerUrlsInOverlay(urls, { maxTabs: autoOpenSettings.maxTabs, closeOld: autoOpenSettings.closeOld });
   }
 
   async function syncCustomTagsToBackend() {
@@ -1606,6 +1988,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       });
     });
+    refreshNotesTagFilter();
   }
 
   addTagBtn.addEventListener('click', () => {
@@ -1695,6 +2078,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               namesHistory: history,
               updatedAt: new Date().toISOString()
             };
+            if (!updatedObj.createdAt) updatedObj.createdAt = baseObj.createdAt || baseObj.firstViewedAt || updatedObj.updatedAt;
             await window.CS2.notesSet(identifier, updatedObj);
           }
         } catch (e) {
@@ -1812,11 +2196,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
+    const recentQuery = (recentSearchInput && recentSearchInput.value || '').trim().toLowerCase();
+    const recentSortMode = recentSortSelect ? recentSortSelect.value : 'time';
+    if (recentQuery) {
+      items = items.filter(item => [item.steamid, item.name, item.note, item.mode, item.map].join(' ').toLowerCase().includes(recentQuery));
+    }
+    if (recentSortMode === 'name') {
+      items.sort((a, b) => String(a.name || a.steamid || '').localeCompare(String(b.name || b.steamid || ''), undefined, { sensitivity: 'base' }));
+    } else {
+      items.sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')));
+    }
+
     recentListContainer.innerHTML = '';
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'recent-empty';
-      empty.textContent = dict.recentEmpty || 'Недавних игроков пока нет.';
+      empty.textContent = recentQuery ? (dict.notesNoMatch || 'Ничего не найдено') : (dict.recentEmpty || 'Недавних игроков пока нет.');
       recentListContainer.appendChild(empty);
       return;
     }
@@ -1892,6 +2287,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (e.target === recentModal) recentModal.classList.add('hidden');
     });
   }
+  if (recentSearchInput) {
+    recentSearchInput.addEventListener('input', () => {
+      clearTimeout(recentSearchTimer);
+      recentSearchTimer = setTimeout(() => renderRecentPlayers(), 150);
+    });
+  }
+  if (recentSortSelect) {
+    recentSortSelect.addEventListener('change', () => renderRecentPlayers());
+  }
+  if (recentClearBtn) {
+    recentClearBtn.addEventListener('click', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      if (!confirm(dict.recentClearConfirm || 'Очистить список?')) return;
+      try {
+        if (window.CS2 && window.CS2.recentPlayersClear) await window.CS2.recentPlayersClear();
+      } catch (err) {
+        console.error('recent clear failed:', err);
+      }
+      renderRecentPlayers();
+    });
+  }
 
   profileInput.addEventListener('input', async () => {
     if (errorMsg && !errorMsg.classList.contains('hidden')) {
@@ -1901,12 +2317,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     const val = profileInput.value;
     const identifier = await resolveToSteamID64(val);
     if (identifier && /^\d{17}$/.test(identifier)) {
+      let wasViewed = false;
+      try {
+        const existing = await window.CS2.notesGet(identifier);
+        const entry = existing && existing[identifier];
+        wasViewed = !!(entry && typeof entry === 'object' && (getEntryViewCount(entry) > 0 || getEntryViews(entry).length > 0));
+      } catch (e) {}
       await recordProfileView(identifier, 'input');
-    }
-    loadNoteForIdentifier(identifier);
-    
-    if (identifier && (/^\d{17}$/.test(identifier) || val.includes('steamcommunity.com'))) {
-      triggerAutoOpen(identifier);
+      loadNoteForIdentifier(identifier);
+      if (/^\d{17}$/.test(identifier) || val.includes('steamcommunity.com')) {
+        triggerAutoOpen(identifier, { source: 'input', wasViewed });
+      }
+    } else {
+      loadNoteForIdentifier(identifier);
     }
   });
 
@@ -1961,13 +2384,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         const baseObj = (oldVal && typeof oldVal === 'object') ? { ...oldVal } : {};
+        const nowIso = new Date().toISOString();
+        const oldText = typeof oldVal === 'string' ? oldVal : (baseObj.text || '');
+        const textHistory = Array.isArray(baseObj.textHistory) ? [...baseObj.textHistory] : [];
+        if (oldText !== noteText && oldText) {
+          textHistory.push({ at: nowIso, text: oldText });
+          while (textHistory.length > 20) textHistory.shift();
+        }
         const noteObj = {
           ...baseObj,
           text: noteText,
           lastName: lastN,
           namesHistory: history,
-          updatedAt: new Date().toISOString()
+          textHistory,
+          updatedAt: nowIso
         };
+        if (!noteObj.createdAt) noteObj.createdAt = baseObj.firstViewedAt || nowIso;
 
         try {
           await window.CS2.notesSet(identifier, noteObj);
@@ -2022,6 +2454,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 2000);
   });
 
+  function collectNotesForExport(items) {
+    const exportData = {};
+    Object.keys(items || {}).forEach(key => {
+      if (!NOTES_EXCLUDE_KEYS.includes(key)) exportData[key] = items[key];
+    });
+    return exportData;
+  }
+
   exportBtn.addEventListener('click', async () => {
     let items = {};
     try {
@@ -2029,45 +2469,139 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) {
       console.error('notesGetAll failed:', e);
     }
-    const exportData = { ...items };
-    delete exportData.custom_tags;
-    delete exportData.language;
-    delete exportData.auto_paste;
-    delete exportData.auto_open_trackers;
-    delete exportData.auto_update;
-    delete exportData.faceitApiKey;
-    delete exportData.steamApiKey;
-
+    const exportData = collectNotesForExport(items);
     const content = JSON.stringify(exportData, null, 2);
     window.CS2.saveTextFile('cs2_notes_backup.json', content);
   });
 
-  async function applyImportText(text) {
+  function csvEscape(value) {
+    const s = String(value ?? '');
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  async function exportNotesCsv() {
+    let items = {};
+    try { items = await window.CS2.notesGetAll(); } catch (e) { console.error('notesGetAll failed:', e); }
+    const entries = Object.keys(items)
+      .filter(key => !NOTES_EXCLUDE_KEYS.includes(key))
+      .map(key => normalizeNoteEntry(key, items[key]))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    const header = ['steamid', 'lastName', 'note', 'tags', 'createdAt', 'updatedAt', 'firstViewedAt', 'lastViewedAt', 'viewCount', 'pinned'];
+    const rows = entries.map(entry => [
+      entry.key,
+      entry.lastName,
+      entry.noteText,
+      getMatchedTags(entry.noteText).map(tag => tag.name).join('; '),
+      entry.createdAt,
+      entry.updatedAt,
+      entry.firstViewedAt,
+      entry.lastViewedAt,
+      entry.viewCount,
+      entry.pinned ? '1' : ''
+    ].map(csvEscape).join(','));
+    const content = '\uFEFF' + [header.join(','), ...rows].join('\r\n');
+    window.CS2.saveTextFile('cs2_notes.csv', content);
+  }
+
+  async function exportNotesMarkdown() {
+    let items = {};
+    try { items = await window.CS2.notesGetAll(); } catch (e) { console.error('notesGetAll failed:', e); }
+    const entries = Object.keys(items)
+      .filter(key => !NOTES_EXCLUDE_KEYS.includes(key))
+      .map(key => normalizeNoteEntry(key, items[key]))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    const mdEscape = (value) => String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    const lines = [
+      '# CS2 Profile Checker — notes',
+      '',
+      '| SteamID | Nickname | Note | Tags | Updated | Views |',
+      '| --- | --- | --- | --- | --- | --- |'
+    ];
+    entries.forEach(entry => {
+      lines.push('| ' + [
+        entry.key,
+        mdEscape(entry.lastName),
+        mdEscape(entry.noteText),
+        mdEscape(getMatchedTags(entry.noteText).map(tag => tag.name).join(', ')),
+        mdEscape(entry.updatedAt),
+        String(entry.viewCount || 0)
+      ].join(' | ') + ' |');
+    });
+    window.CS2.saveTextFile('cs2_notes.md', lines.join('\n') + '\n');
+  }
+
+  if (exportCsvBtn) exportCsvBtn.addEventListener('click', exportNotesCsv);
+  if (exportMdBtn) exportMdBtn.addEventListener('click', exportNotesMarkdown);
+
+  function parseImportText(text) {
+    const imported = JSON.parse(text);
+    if (!imported || typeof imported !== 'object' || Array.isArray(imported)) return null;
+    const notes = {};
+    Object.entries(imported).forEach(([key, value]) => {
+      if (!NOTES_EXCLUDE_KEYS.includes(key)) notes[key] = value;
+    });
+    return notes;
+  }
+
+  function applyImportText(text) {
+    const dict = i18n[currentLang] || i18n.ru;
+    let notes = null;
+    try {
+      notes = parseImportText(text);
+    } catch (err) {
+      alert(dict.importError);
+      return;
+    }
+    if (!notes) {
+      alert(dict.invalidBackup);
+      return;
+    }
+    pendingImportData = notes;
+    const count = Object.keys(notes).length;
+    if (importPreviewInfo) {
+      importPreviewInfo.textContent = (dict.importPreviewInfo || 'Найдено заметок: {n}.').replace('{n}', String(count));
+    }
+    if (importPreviewModal) importPreviewModal.classList.remove('hidden');
+  }
+
+  async function commitImport(mode) {
+    if (!pendingImportData) return;
     const dict = i18n[currentLang] || i18n.ru;
     try {
-      const importedData = JSON.parse(text);
-      if (typeof importedData === 'object' && importedData !== null) {
-        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
-        const notesToImport = {};
-        Object.entries(importedData).forEach(([key, value]) => {
-          if (!excludeKeys.includes(key)) notesToImport[key] = value;
-        });
-        await window.CS2.notesSetMany(notesToImport);
-        alert(dict.importedSuccess);
-        const identifier = await resolveToSteamID64(profileInput.value);
-        loadNoteForIdentifier(identifier);
-      } else {
-        alert(dict.invalidBackup);
+      if (mode === 'replace') {
+        let current = {};
+        try { current = await window.CS2.notesGetAll(); } catch (e) {}
+        for (const key of Object.keys(current || {})) {
+          if (!NOTES_EXCLUDE_KEYS.includes(key)) await window.CS2.notesRemove(key);
+        }
       }
+      await window.CS2.notesSetMany(pendingImportData);
+      pendingImportData = null;
+      if (importPreviewModal) importPreviewModal.classList.add('hidden');
+      alert(mode === 'replace' ? (dict.importReplaced || dict.importedSuccess) : dict.importedSuccess);
+      const identifier = await resolveToSteamID64(profileInput.value);
+      loadNoteForIdentifier(identifier);
+      if (allNotesModal && !allNotesModal.classList.contains('hidden')) renderNotesList(modalSearchInput.value);
     } catch (err) {
+      console.error('import failed:', err);
       alert(dict.importError);
     }
   }
 
+  function closeImportPreview() {
+    pendingImportData = null;
+    if (importPreviewModal) importPreviewModal.classList.add('hidden');
+  }
+
+  if (importMergeBtn) importMergeBtn.addEventListener('click', () => commitImport('merge'));
+  if (importReplaceBtn) importReplaceBtn.addEventListener('click', () => commitImport('replace'));
+  if (importCancelBtn) importCancelBtn.addEventListener('click', closeImportPreview);
+  if (closeImportPreviewBtn) closeImportPreviewBtn.addEventListener('click', closeImportPreview);
+
   importBtn.addEventListener('click', async () => {
     if (window.CS2 && window.CS2.isTauri) {
       const text = await window.CS2.loadTextFile();
-      if (text) await applyImportText(text);
+      if (text) applyImportText(text);
     } else {
       importFileInput.click();
     }
@@ -2078,14 +2612,651 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = async (e) => {
-      await applyImportText(String(e.target.result || ''));
+    reader.onload = (e) => {
+      applyImportText(String(e.target.result || ''));
       importFileInput.value = '';
     };
     reader.readAsText(file);
   });
 
-  async function renderNotesList(filterQuery = '') {
+  function normalizeNoteEntry(key, rawItem) {
+    let noteText = '';
+    let lastName = '';
+    let history = [];
+    let views = [];
+    let viewCount = 0;
+    let lastViewedAt = '';
+    let firstViewedAt = '';
+    let updatedAt = '';
+    let createdAt = '';
+    let pinned = false;
+    let textHistory = [];
+    if (typeof rawItem === 'string') {
+      noteText = rawItem;
+    } else if (rawItem && typeof rawItem === 'object') {
+      noteText = rawItem.text || '';
+      lastName = rawItem.lastName || '';
+      history = Array.isArray(rawItem.namesHistory) ? rawItem.namesHistory : [];
+      views = getEntryViews(rawItem);
+      viewCount = getEntryViewCount(rawItem);
+      lastViewedAt = rawItem.lastViewedAt || (views.length ? views[views.length - 1].at : '');
+      firstViewedAt = rawItem.firstViewedAt || (views.length ? views[0].at : '');
+      updatedAt = rawItem.updatedAt || '';
+      createdAt = rawItem.createdAt || firstViewedAt || updatedAt || '';
+      pinned = !!rawItem.pinned;
+      textHistory = Array.isArray(rawItem.textHistory)
+        ? rawItem.textHistory.filter(item => item && typeof item === 'object')
+        : [];
+    }
+    return { key, rawItem, noteText, lastName, history, views, viewCount, lastViewedAt, firstViewedAt, updatedAt, createdAt, pinned, textHistory };
+  }
+
+  function entryHasViews(entry) {
+    return entry.viewCount > 0 || (entry.views && entry.views.length > 0);
+  }
+
+  function getMatchedTags(text) {
+    const lower = String(text || '').toLowerCase();
+    if (!lower.trim()) return [];
+    return (customTags || []).filter(tag => tag && tag.name && lower.includes(String(tag.name).toLowerCase()));
+  }
+
+  function getDominantTagColor(text) {
+    const tags = getMatchedTags(text);
+    let best = '';
+    let bestRank = NOTE_TAG_PRIORITY.length;
+    tags.forEach(tag => {
+      const color = NOTE_TAG_PRIORITY.includes(tag.color) ? tag.color : 'info';
+      const rank = NOTE_TAG_PRIORITY.indexOf(color);
+      if (rank < bestRank) {
+        bestRank = rank;
+        best = color;
+      }
+    });
+    return best;
+  }
+
+  function saveNotesPrefs() {
+    try { localStorage.setItem('cs2pc_notes_prefs', JSON.stringify(notesPrefs)); } catch (e) {}
+  }
+
+  function saveLivePrefs() {
+    try { localStorage.setItem('cs2pc_live_prefs', JSON.stringify({ filter: liveFilter, sort: liveSort })); } catch (e) {}
+  }
+
+  function applyAppearance() {
+    document.body.classList.toggle('theme-light', currentTheme === 'light');
+    document.body.style.zoom = String(currentScale / 100);
+  }
+
+  function setSelectOptionText(selectEl, value, text) {
+    if (!selectEl) return;
+    const option = Array.from(selectEl.options).find(opt => opt.value === value);
+    if (option) option.textContent = text;
+  }
+
+  function applySelectOptionLabels(dict) {
+    setSelectOptionText(notesSortSelect, 'updatedAt', dict.notesSortUpdatedAt || 'По свежести');
+    setSelectOptionText(notesSortSelect, 'name', dict.notesSortName || 'По нику');
+    setSelectOptionText(notesSortSelect, 'lastViewedAt', dict.notesSortLastViewed || 'По последнему просмотру');
+    setSelectOptionText(notesSortSelect, 'firstViewedAt', dict.notesSortFirstViewed || 'По первому просмотру');
+    setSelectOptionText(notesSortSelect, 'viewCount', dict.notesSortViewCount || 'По числу просмотров');
+    setSelectOptionText(notesSortSelect, 'steamid', dict.notesSortSteamId || 'По SteamID');
+    setSelectOptionText(notesSortSelect, 'createdAt', dict.notesSortCreatedAt || 'По дате добавления');
+    setSelectOptionText(notesStatusFilter, 'all', dict.notesStatusAll || 'Все');
+    setSelectOptionText(notesStatusFilter, 'viewed', dict.notesStatusViewed || 'Просмотренные');
+    setSelectOptionText(notesStatusFilter, 'unviewed', dict.notesStatusUnviewed || 'Непросмотренные');
+    setSelectOptionText(notesStatusFilter, 'views3', dict.notesStatusViews3 || '3+ просмотров');
+    setSelectOptionText(notesPeriodFilter, 'all', dict.notesPeriodAll || 'За всё время');
+    setSelectOptionText(notesPeriodFilter, 'today', dict.notesPeriodToday || 'Сегодня');
+    setSelectOptionText(notesPeriodFilter, 'week', dict.notesPeriodWeek || '7 дней');
+    setSelectOptionText(notesPeriodFilter, 'month', dict.notesPeriodMonth || '30 дней');
+    setSelectOptionText(recentSortSelect, 'time', dict.recentSortTime || 'По времени');
+    setSelectOptionText(recentSortSelect, 'name', dict.recentSortName || 'По имени');
+    setSelectOptionText(liveFilterSelect, 'all', dict.liveFilterAll || 'Все игроки');
+    setSelectOptionText(liveFilterSelect, 'noted', dict.liveFilterNoted || 'С заметками');
+    setSelectOptionText(liveFilterSelect, 'danger', dict.liveFilterDanger || 'Опасные');
+    setSelectOptionText(liveSortSelect, 'default', dict.liveSortDefault || 'По умолчанию');
+    setSelectOptionText(liveSortSelect, 'name', dict.liveSortName || 'По имени');
+    setSelectOptionText(liveSortSelect, 'noted', dict.liveSortNoted || 'Сначала с заметками');
+    setSelectOptionText(themeSelect, 'dark', dict.themeDark || 'Тёмная');
+    setSelectOptionText(themeSelect, 'light', dict.themeLight || 'Светлая');
+    if (notesBulkDeleteBtn) notesBulkDeleteBtn.textContent = dict.notesBulkDelete || 'Удалить';
+    if (notesBulkTagBtn) notesBulkTagBtn.textContent = dict.notesBulkTagAdd || '+ тег';
+    if (notesBulkClearBtn) notesBulkClearBtn.textContent = dict.notesBulkClear || 'Снять';
+    if (recentClearBtn) recentClearBtn.textContent = dict.recentClearBtn || 'Очистить';
+    if (notesSortDirBtn) notesSortDirBtn.title = notesPrefs.dir === 'asc' ? (dict.notesSortDirAsc || '') : (dict.notesSortDirDesc || '');
+  }
+
+  function updateNotesSortDirButton() {
+    if (notesSortDirBtn) notesSortDirBtn.textContent = notesPrefs.dir === 'asc' ? '↑' : '↓';
+  }
+
+  function refreshNotesTagFilter() {
+    const dict = i18n[currentLang] || i18n.ru;
+    if (notesTagFilter) {
+      const current = notesPrefs.tag || 'all';
+      notesTagFilter.innerHTML = '';
+      const addOption = (value, text) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        notesTagFilter.appendChild(option);
+      };
+      addOption('all', dict.notesTagAll || 'Все теги');
+      addOption('__none__', dict.notesTagNone || 'Без тега');
+      (customTags || []).forEach(tag => addOption(tag.name, tag.name));
+      notesTagFilter.value = Array.from(notesTagFilter.options).some(opt => opt.value === current) ? current : 'all';
+      if (notesTagFilter.value !== current) {
+        notesPrefs.tag = 'all';
+        saveNotesPrefs();
+      }
+    }
+    if (notesBulkTagSelect) {
+      const bulkCurrent = notesBulkTagSelect.value;
+      notesBulkTagSelect.innerHTML = '';
+      (customTags || []).forEach(tag => {
+        const option = document.createElement('option');
+        option.value = tag.name;
+        option.textContent = tag.name;
+        notesBulkTagSelect.appendChild(option);
+      });
+      if (bulkCurrent && Array.from(notesBulkTagSelect.options).some(opt => opt.value === bulkCurrent)) {
+        notesBulkTagSelect.value = bulkCurrent;
+      }
+    }
+  }
+
+  function syncNotesFilterControls() {
+    if (notesSortSelect) notesSortSelect.value = notesPrefs.sort || 'updatedAt';
+    if (notesStatusFilter) notesStatusFilter.value = notesPrefs.status || 'all';
+    if (notesPeriodFilter) notesPeriodFilter.value = notesPrefs.period || 'all';
+    if (notesFavFilter) notesFavFilter.checked = !!notesPrefs.favOnly;
+    refreshNotesTagFilter();
+    updateNotesSortDirButton();
+  }
+
+  function parseNotesQuery(query) {
+    const result = { text: '', tags: [], viewed: null, pinned: null, aka: null, source: '' };
+    const tokens = String(query || '').trim().split(/\s+/).filter(Boolean);
+    const textParts = [];
+    tokens.forEach(token => {
+      const lower = token.toLowerCase();
+      if (lower.startsWith('tag:')) {
+        const value = lower.slice(4);
+        if (value) result.tags.push(value);
+      } else if (lower.startsWith('viewed:')) {
+        const value = lower.slice(7);
+        if (value === 'yes' || value === '1' || value === 'true') result.viewed = true;
+        else if (value === 'no' || value === '0' || value === 'false') result.viewed = false;
+      } else if (lower.startsWith('pin:')) {
+        const value = lower.slice(4);
+        if (value === 'yes' || value === '1' || value === 'true') result.pinned = true;
+        else if (value === 'no' || value === '0' || value === 'false') result.pinned = false;
+      } else if (lower.startsWith('aka:')) {
+        const value = lower.slice(4);
+        if (value === 'yes' || value === '1' || value === 'true') result.aka = true;
+        else if (value === 'no' || value === '0' || value === 'false') result.aka = false;
+      } else if (lower.startsWith('source:')) {
+        result.source = lower.slice(7);
+      } else {
+        textParts.push(token);
+      }
+    });
+    result.text = textParts.join(' ').toLowerCase();
+    return result;
+  }
+
+  function entryMatchesTagFilter(entry, filterTag) {
+    if (!filterTag || filterTag === 'all') return true;
+    const tags = getMatchedTags(entry.noteText);
+    if (filterTag === '__none__') return tags.length === 0;
+    return tags.some(tag => tag.name === filterTag);
+  }
+
+  function entryMatchesPeriod(entry, period) {
+    if (!period || period === 'all') return true;
+    const iso = entry.updatedAt || entry.lastViewedAt || entry.createdAt;
+    if (!iso) return false;
+    const time = new Date(iso).getTime();
+    if (isNaN(time)) return false;
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    if (period === 'today') {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      return time >= start.getTime();
+    }
+    if (period === 'week') return now - time <= 7 * day;
+    if (period === 'month') return now - time <= 30 * day;
+    return true;
+  }
+
+  function entryMatchesSearch(entry, parsed) {
+    if (parsed.viewed === true && !entryHasViews(entry)) return false;
+    if (parsed.viewed === false && entryHasViews(entry)) return false;
+    if (parsed.pinned === true && !entry.pinned) return false;
+    if (parsed.pinned === false && entry.pinned) return false;
+    const hasAka = entry.history.length > 1;
+    if (parsed.aka === true && !hasAka) return false;
+    if (parsed.aka === false && hasAka) return false;
+    if (parsed.source) {
+      const lastView = entry.views.length ? entry.views[entry.views.length - 1] : null;
+      const source = String((lastView && lastView.source) || '').toLowerCase();
+      if (source !== parsed.source) return false;
+    }
+    if (parsed.tags.length) {
+      const tags = getMatchedTags(entry.noteText).map(tag => tag.name.toLowerCase());
+      for (const wanted of parsed.tags) {
+        if (wanted === 'none' || wanted === '__none__') {
+          if (tags.length) return false;
+        } else if (!tags.some(name => name.includes(wanted))) {
+          return false;
+        }
+      }
+    }
+    if (!parsed.text) return true;
+    const haystack = [entry.key, entry.noteText, entry.lastName, entry.history.join(' ')].join(' ').toLowerCase();
+    return haystack.includes(parsed.text);
+  }
+
+  function sortNoteEntries(entries) {
+    const dir = notesPrefs.dir === 'asc' ? 1 : -1;
+    const sort = notesPrefs.sort || 'updatedAt';
+    const compareStr = (a, b) => {
+      const left = String(a || '');
+      const right = String(b || '');
+      if (!left && !right) return 0;
+      if (!left) return 1;
+      if (!right) return -1;
+      return left.localeCompare(right, undefined, { sensitivity: 'base', numeric: true }) * dir;
+    };
+    entries.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      let result = 0;
+      if (sort === 'name') result = compareStr(a.lastName, b.lastName);
+      else if (sort === 'updatedAt') result = compareStr(a.updatedAt, b.updatedAt);
+      else if (sort === 'lastViewedAt') result = compareStr(a.lastViewedAt, b.lastViewedAt);
+      else if (sort === 'firstViewedAt') result = compareStr(a.firstViewedAt, b.firstViewedAt);
+      else if (sort === 'createdAt') result = compareStr(a.createdAt, b.createdAt);
+      else if (sort === 'steamid') result = compareStr(a.key, b.key);
+      else if (sort === 'viewCount') {
+        const left = Number(a.viewCount) || 0;
+        const right = Number(b.viewCount) || 0;
+        if (left !== right) result = (left - right) * dir;
+      }
+      if (result !== 0) return result;
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(a.key).localeCompare(String(b.key));
+    });
+    return entries;
+  }
+
+  function appendHighlighted(el, text, query) {
+    const str = String(text || '');
+    const q = String(query || '').trim();
+    if (!q) {
+      el.textContent = str;
+      return;
+    }
+    const lower = str.toLowerCase();
+    const lowerQ = q.toLowerCase();
+    let start = 0;
+    let index;
+    while ((index = lower.indexOf(lowerQ, start)) !== -1) {
+      if (index > start) el.appendChild(document.createTextNode(str.slice(start, index)));
+      const mark = document.createElement('mark');
+      mark.textContent = str.slice(index, index + q.length);
+      el.appendChild(mark);
+      start = index + q.length;
+    }
+    if (start < str.length) el.appendChild(document.createTextNode(str.slice(start)));
+  }
+
+  function updateNotesBulkBar() {
+    if (!notesBulkBar || !notesBulkLabel) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    const count = selectedNoteKeys.size;
+    notesBulkBar.classList.toggle('hidden', count === 0);
+    notesBulkLabel.textContent = (dict.notesBulkSelected || 'Выбрано: {n}').replace('{n}', String(count));
+  }
+
+  function renderSnippets() {
+    if (snippetButtons) {
+      snippetButtons.innerHTML = '';
+      noteSnippets.forEach(text => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'snippet-btn';
+        btn.textContent = text;
+        btn.addEventListener('click', () => {
+          const current = playerNote.value.trim();
+          playerNote.value = current ? `${current}, ${text}` : text;
+          playerNote.dispatchEvent(new Event('input'));
+          playerNote.focus();
+        });
+        snippetButtons.appendChild(btn);
+      });
+      snippetButtons.classList.toggle('hidden', !noteSnippets.length);
+    }
+    if (snippetList) {
+      snippetList.innerHTML = '';
+      noteSnippets.forEach((text, index) => {
+        const row = document.createElement('div');
+        row.className = 'custom-tag-item';
+        const span = document.createElement('span');
+        span.className = 'snippet-text';
+        span.textContent = text;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'delete-tag-btn';
+        del.textContent = '✕';
+        del.addEventListener('click', () => {
+          noteSnippets.splice(index, 1);
+          storage.set({ note_snippets: noteSnippets });
+          renderSnippets();
+        });
+        row.appendChild(span);
+        row.appendChild(del);
+        snippetList.appendChild(row);
+      });
+    }
+  }
+
+  async function readNoteRaw(key) {
+    try {
+      const res = await window.CS2.notesGet(key);
+      return res && res[key];
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  async function saveNoteEntryText(key, newText) {
+    const raw = await readNoteRaw(key);
+    const baseObj = (raw && typeof raw === 'object') ? { ...raw } : (typeof raw === 'string' ? { text: raw } : {});
+    const oldText = typeof raw === 'string' ? raw : (baseObj.text || '');
+    const text = String(newText ?? '');
+    const now = new Date().toISOString();
+    const textHistory = Array.isArray(baseObj.textHistory) ? [...baseObj.textHistory] : [];
+    if (oldText !== text && oldText) {
+      textHistory.push({ at: now, text: oldText });
+      while (textHistory.length > 20) textHistory.shift();
+    }
+    const updated = { ...baseObj, text, textHistory, updatedAt: now };
+    if (!updated.createdAt) updated.createdAt = baseObj.createdAt || baseObj.firstViewedAt || now;
+    await window.CS2.notesSet(key, updated);
+    return updated;
+  }
+
+  async function togglePinEntry(key) {
+    const raw = await readNoteRaw(key);
+    if (raw === undefined) return;
+    const baseObj = (raw && typeof raw === 'object') ? { ...raw } : (typeof raw === 'string' ? { text: raw } : {});
+    baseObj.pinned = !baseObj.pinned;
+    await window.CS2.notesSet(key, baseObj);
+  }
+
+  async function deleteNoteEntry(key) {
+    const raw = await readNoteRaw(key);
+    const hasViews = raw && typeof raw === 'object' && entryHasViews(normalizeNoteEntry(key, raw));
+    if (hasViews) {
+      const updated = { ...raw, text: '', updatedAt: new Date().toISOString() };
+      await window.CS2.notesSet(key, updated);
+    } else {
+      await window.CS2.notesRemove(key);
+    }
+    selectedNoteKeys.delete(key);
+    if (currentProfileIdentifier === key) {
+      playerNote.value = '';
+      noteStatus.textContent = (i18n[currentLang] || i18n.ru).deletedStatus || 'Удалено';
+    }
+  }
+
+  async function openNoteProfile(key) {
+    allNotesModal.classList.add('hidden');
+    profileTabBtn.click();
+    const url = `https://steamcommunity.com/profiles/${key}`;
+    profileInput.value = url;
+    errorMsg.classList.add('hidden');
+    profileInput.classList.remove('error');
+    await processInputAndLoad(url, false, 'input');
+  }
+
+  function openNoteTrackers(key) {
+    const urls = getEnabledTrackerUrls(key);
+    if (urls.length) {
+      openTrackerUrlsInOverlay(urls);
+    } else if (window.CS2 && window.CS2.openTracker) {
+      window.CS2.openTracker(`https://steamcommunity.com/profiles/${key}`);
+    }
+  }
+
+  async function restoreNoteTextHistory(key, index) {
+    const raw = await readNoteRaw(key);
+    if (!raw || typeof raw !== 'object') return;
+    const history = Array.isArray(raw.textHistory) ? raw.textHistory : [];
+    const item = history[index];
+    if (!item || typeof item.text !== 'string') return;
+    await saveNoteEntryText(key, item.text);
+  }
+
+  function buildNoteCard(entry, dict, parsed) {
+    const { key, noteText, lastName, history, views, viewCount, lastViewedAt, updatedAt, pinned, textHistory } = entry;
+    const itemEl = document.createElement('div');
+    itemEl.className = 'note-item' + (pinned ? ' pinned' : '') + (selectedNoteKeys.has(key) ? ' selected' : '');
+    const color = getDominantTagColor(noteText);
+    if (color) itemEl.setAttribute('data-color', color);
+
+    const head = document.createElement('div');
+    head.className = 'note-item-head';
+
+    const selectBox = document.createElement('input');
+    selectBox.type = 'checkbox';
+    selectBox.className = 'note-select';
+    selectBox.checked = selectedNoteKeys.has(key);
+    selectBox.addEventListener('change', () => {
+      if (selectBox.checked) selectedNoteKeys.add(key);
+      else selectedNoteKeys.delete(key);
+      itemEl.classList.toggle('selected', selectBox.checked);
+      updateNotesBulkBar();
+    });
+    head.appendChild(selectBox);
+
+    const idDiv = document.createElement('div');
+    idDiv.className = 'note-item-id';
+    const keySpan = document.createElement('span');
+    appendHighlighted(keySpan, key, parsed.text);
+    idDiv.appendChild(keySpan);
+    if (lastName) {
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'note-item-name';
+      appendHighlighted(nameSpan, `(${lastName})`, parsed.text);
+      idDiv.appendChild(nameSpan);
+    }
+    head.appendChild(idDiv);
+
+    const actions = document.createElement('div');
+    actions.className = 'note-item-actions';
+    const addAction = (label, title, handler, extraClass) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'note-action-btn' + (extraClass ? ' ' + extraClass : '');
+      btn.textContent = label;
+      btn.title = title;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handler();
+      });
+      actions.appendChild(btn);
+      return btn;
+    };
+    addAction(pinned ? '★' : '☆', pinned ? dict.noteUnpinned : dict.notePinned, async () => {
+      await togglePinEntry(key);
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    }, pinned ? 'pin active' : 'pin');
+    addAction('✏', dict.noteEdit, () => {
+      editingNoteKey = editingNoteKey === key ? null : key;
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    });
+    addAction('📋', dict.noteCopyId, async () => {
+      try { await window.CS2.writeClipboard(key); } catch (e) {}
+    });
+    addAction('👤', dict.noteOpenProfile, () => openNoteProfile(key));
+    addAction('🔗', dict.noteOpenTrackers, () => openNoteTrackers(key));
+    addAction('🗑', dict.noteDelete, async () => {
+      await deleteNoteEntry(key);
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    }, 'danger');
+    head.appendChild(actions);
+    itemEl.appendChild(head);
+
+    const badges = document.createElement('div');
+    badges.className = 'note-item-badges';
+    getMatchedTags(noteText).forEach(tag => {
+      const badge = document.createElement('span');
+      badge.className = 'tag-badge';
+      badge.setAttribute('data-color', tag.color || 'info');
+      badge.textContent = tag.name;
+      badges.appendChild(badge);
+    });
+    if (updatedAt) {
+      const span = document.createElement('span');
+      span.className = 'note-date';
+      span.textContent = (dict.noteChangedAt || 'Изменено: {date}').replace('{date}', formatViewDate(updatedAt));
+      badges.appendChild(span);
+    }
+    if (viewCount > 0 && lastViewedAt) {
+      const span = document.createElement('span');
+      span.className = 'note-date';
+      let text = (dict.noteViewedAt || 'Просмотрен: {date}').replace('{date}', formatViewDate(lastViewedAt));
+      if (viewCount > 1) text += currentLang === 'en' ? ` (${viewCount}×)` : ` (${viewCount} раз)`;
+      span.textContent = text;
+      badges.appendChild(span);
+    }
+    if (badges.childElementCount) itemEl.appendChild(badges);
+
+    if (editingNoteKey === key) {
+      const editor = document.createElement('textarea');
+      editor.className = 'note-item-editor';
+      editor.rows = 3;
+      editor.value = noteText;
+      const saveEditingNote = async () => {
+        await saveNoteEntryText(key, editor.value);
+        editingNoteKey = null;
+        renderNotesList(modalSearchInput.value, { keepScroll: true });
+      };
+      editor.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          saveEditingNote();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          editingNoteKey = null;
+          renderNotesList(modalSearchInput.value, { keepScroll: true });
+        }
+      });
+      const editRow = document.createElement('div');
+      editRow.className = 'note-edit-row';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'note-edit-btn save';
+      saveBtn.textContent = dict.noteSave || 'Сохранить';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'note-edit-btn';
+      cancelBtn.textContent = dict.noteCancel || 'Отмена';
+      saveBtn.addEventListener('click', (e) => { e.stopPropagation(); saveEditingNote(); });
+      cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        editingNoteKey = null;
+        renderNotesList(modalSearchInput.value, { keepScroll: true });
+      });
+      editRow.appendChild(saveBtn);
+      editRow.appendChild(cancelBtn);
+      itemEl.appendChild(editor);
+      itemEl.appendChild(editRow);
+      setTimeout(() => editor.focus(), 0);
+    } else if (noteText.trim()) {
+      const textDiv = document.createElement('div');
+      textDiv.className = 'note-item-text';
+      appendHighlighted(textDiv, noteText, parsed.text);
+      itemEl.appendChild(textDiv);
+    } else if (notesListMode === 'viewed') {
+      const emptyDiv = document.createElement('div');
+      emptyDiv.className = 'note-item-text note-item-empty';
+      emptyDiv.textContent = '—';
+      itemEl.appendChild(emptyDiv);
+    }
+
+    if (history.length > 1) {
+      const akaDiv = document.createElement('div');
+      akaDiv.className = 'note-item-aka';
+      akaDiv.textContent = `📜 AKA: ${history.join(' ➔ ')}`;
+      itemEl.appendChild(akaDiv);
+    }
+
+    if (viewCount > 0 && notesListMode === 'viewed' && views.length) {
+      const viewsDiv = document.createElement('div');
+      viewsDiv.className = 'note-item-views';
+      views.slice().reverse().forEach(v => {
+        const line = document.createElement('div');
+        line.className = 'view-line';
+        line.textContent = `${formatViewDate(v.at)} — ${viewSourceLabel(v.source)}`;
+        viewsDiv.appendChild(line);
+      });
+      itemEl.appendChild(viewsDiv);
+    }
+
+    if (textHistory.length > 1) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'note-history-toggle';
+      toggleBtn.textContent = (dict.noteHistory || 'История ({n})').replace('{n}', String(textHistory.length));
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (expandedHistoryKeys.has(key)) expandedHistoryKeys.delete(key);
+        else expandedHistoryKeys.add(key);
+        renderNotesList(modalSearchInput.value, { keepScroll: true });
+      });
+      itemEl.appendChild(toggleBtn);
+      if (expandedHistoryKeys.has(key)) {
+        const historyDiv = document.createElement('div');
+        historyDiv.className = 'note-history-list';
+        textHistory.forEach((item, idx) => {
+          if (!item || typeof item !== 'object') return;
+          const row = document.createElement('div');
+          row.className = 'note-history-row';
+          const info = document.createElement('div');
+          info.className = 'note-history-info';
+          info.textContent = `${formatViewDate(item.at)}: ${item.text || ''}`.slice(0, 300);
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'note-history-restore';
+          restoreBtn.textContent = dict.noteRestore || 'Откатить';
+          restoreBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            await restoreNoteTextHistory(key, idx);
+            renderNotesList(modalSearchInput.value, { keepScroll: true });
+          });
+          row.appendChild(info);
+          row.appendChild(restoreBtn);
+          historyDiv.appendChild(row);
+        });
+        itemEl.appendChild(historyDiv);
+      }
+    }
+
+    itemEl.addEventListener('click', (e) => {
+      if (e.target.closest('button, input, textarea, select, a, label')) return;
+      openNoteProfile(key);
+    });
+    return itemEl;
+  }
+
+  async function renderNotesList(filterQuery = '', opts = {}) {
+    if (!notesListContainer) return;
+    const keepScroll = !!opts.keepScroll;
+    if (keepScroll) noteListScrollTop = notesListContainer.scrollTop;
     notesListContainer.innerHTML = '';
     const dict = i18n[currentLang] || i18n.ru;
 
@@ -2096,122 +3267,143 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.error('notesGetAll failed:', e);
     }
 
-    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
-    const query = filterQuery.trim().toLowerCase();
-    const entries = Object.keys(items)
-      .filter(k => !excludeKeys.includes(k))
-      .map(key => {
-        const rawItem = items[key];
-        let noteText = '';
-        let lastName = '';
-        let history = [];
-        let views = [];
-        let viewCount = 0;
-        let lastViewedAt = '';
-        if (typeof rawItem === 'string') {
-          noteText = rawItem;
-        } else if (rawItem && typeof rawItem === 'object') {
-          noteText = rawItem.text || '';
-          lastName = rawItem.lastName || '';
-          history = Array.isArray(rawItem.namesHistory) ? rawItem.namesHistory : [];
-          views = getEntryViews(rawItem);
-          viewCount = getEntryViewCount(rawItem);
-          lastViewedAt = rawItem.lastViewedAt || (views.length ? views[views.length - 1].at : '');
-        }
-        return { key, rawItem, noteText, lastName, history, views, viewCount, lastViewedAt };
-      })
-      .filter(entry => notesListMode === 'viewed'
-        ? (entry.viewCount > 0 || entry.views.length > 0)
-        : entry.noteText.trim().length > 0)
-      .filter(entry => {
-        if (!query) return true;
-        return entry.key.toLowerCase().includes(query) ||
-          entry.noteText.toLowerCase().includes(query) ||
-          entry.lastName.toLowerCase().includes(query) ||
-          entry.history.join(' ').toLowerCase().includes(query);
-      });
+    const allEntries = Object.keys(items)
+      .filter(key => !NOTES_EXCLUDE_KEYS.includes(key))
+      .map(key => normalizeNoteEntry(key, items[key]));
+    const tabEntries = allEntries.filter(entry => notesListMode === 'viewed'
+      ? entryHasViews(entry)
+      : entry.noteText.trim().length > 0);
+    const parsed = parseNotesQuery(filterQuery);
+    const entries = tabEntries.filter(entry => {
+      if (!entryMatchesTagFilter(entry, notesPrefs.tag)) return false;
+      if (notesPrefs.status === 'viewed' && !entryHasViews(entry)) return false;
+      if (notesPrefs.status === 'unviewed' && entryHasViews(entry)) return false;
+      if (notesPrefs.status === 'views3' && (Number(entry.viewCount) || 0) < 3) return false;
+      if (!entryMatchesPeriod(entry, notesPrefs.period)) return false;
+      if (notesPrefs.favOnly && !entry.pinned) return false;
+      if (!entryMatchesSearch(entry, parsed)) return false;
+      return true;
+    });
+    sortNoteEntries(entries);
 
-    if (notesListMode === 'viewed') {
-      entries.sort((a, b) => String(b.lastViewedAt || '').localeCompare(String(a.lastViewedAt || '')));
+    if (notesCountLabel) {
+      notesCountLabel.textContent = (dict.notesCountShown || 'Показано {shown} из {total}')
+        .replace('{shown}', String(entries.length))
+        .replace('{total}', String(tabEntries.length));
     }
+    updateNotesBulkBar();
 
     if (entries.length === 0) {
-      const emptyText = notesListMode === 'viewed'
-        ? (dict.noViewedFound || 'Просмотренных профилей пока нет')
-        : dict.noNotesFound;
+      const hasFilters = !!(filterQuery.trim() || notesPrefs.tag !== 'all' || notesPrefs.status !== 'all' || notesPrefs.period !== 'all' || notesPrefs.favOnly);
+      const emptyText = hasFilters
+        ? (dict.notesNoMatch || 'Ничего не найдено по фильтрам')
+        : (notesListMode === 'viewed'
+          ? (dict.noViewedFound || 'Просмотренных профилей пока нет')
+          : (dict.noNotesFound || 'Заметки не найдены'));
       notesListContainer.innerHTML = `<div class="no-notes">${emptyText}</div>`;
+      if (keepScroll) notesListContainer.scrollTop = 0;
       return;
     }
 
     entries.forEach(entry => {
-      const { key, noteText, lastName, history, views, viewCount, lastViewedAt } = entry;
-      const itemEl = document.createElement('div');
-      itemEl.className = 'note-item';
-
-      const idDiv = document.createElement('div');
-      idDiv.className = 'note-item-id';
-      idDiv.style.cssText = 'color: #ff9900; font-weight: bold;';
-      idDiv.textContent = key;
-
-      if (lastName) {
-        const nameSpan = document.createElement('span');
-        nameSpan.style.cssText = 'color: #4cd137; font-weight: bold; margin-left: 6px;';
-        nameSpan.textContent = `(${lastName})`;
-        idDiv.appendChild(nameSpan);
-      }
-      itemEl.appendChild(idDiv);
-
-      if (noteText.trim()) {
-        const textDiv = document.createElement('div');
-        textDiv.className = 'note-item-text';
-        textDiv.style.cssText = 'color: #ddd; margin-top: 2px;';
-        textDiv.textContent = noteText;
-        itemEl.appendChild(textDiv);
-      }
-
-      if (history.length > 1) {
-        const akaDiv = document.createElement('div');
-        akaDiv.className = 'note-item-aka';
-        akaDiv.style.cssText = 'font-size: 10px; color: #aaa; margin-top: 3px;';
-        akaDiv.textContent = `📜 AKA: ${history.join(' ➔ ')}`;
-        itemEl.appendChild(akaDiv);
-      }
-
-      if (viewCount > 0) {
-        const summaryDiv = document.createElement('div');
-        summaryDiv.className = 'note-item-view-summary';
-        let summary = `👁 ${dict.viewedBadge || 'Просмотрен'}: ${formatViewDate(lastViewedAt)}`;
-        if (viewCount > 1) summary += currentLang === 'en' ? ` (${viewCount}×)` : ` (${viewCount} раз)`;
-        summaryDiv.textContent = summary;
-        itemEl.appendChild(summaryDiv);
-        if (notesListMode === 'viewed' && views.length) {
-          const viewsDiv = document.createElement('div');
-          viewsDiv.className = 'note-item-views';
-          views.slice().reverse().forEach(v => {
-            const line = document.createElement('div');
-            line.className = 'view-line';
-            line.textContent = `${formatViewDate(v.at)} — ${viewSourceLabel(v.source)}`;
-            viewsDiv.appendChild(line);
-          });
-          itemEl.appendChild(viewsDiv);
-        }
-      }
-
-      itemEl.addEventListener('click', async () => {
-        profileInput.value = key;
-        await recordProfileView(key, 'input');
-        loadNoteForIdentifier(key);
-        triggerAutoOpen(key);
-        allNotesModal.classList.add('hidden');
-      });
-      notesListContainer.appendChild(itemEl);
+      notesListContainer.appendChild(buildNoteCard(entry, dict, parsed));
     });
+    if (keepScroll) notesListContainer.scrollTop = noteListScrollTop;
   }
 
   function setNotesTabMode(mode) {
     notesListMode = mode === 'viewed' ? 'viewed' : 'notes';
     if (notesTabNotesBtn) notesTabNotesBtn.classList.toggle('active', notesListMode === 'notes');
     if (notesTabViewedBtn) notesTabViewedBtn.classList.toggle('active', notesListMode === 'viewed');
+  }
+
+  if (notesSortSelect) {
+    notesSortSelect.addEventListener('change', () => {
+      notesPrefs.sort = notesSortSelect.value;
+      notesPrefs.dir = (notesPrefs.sort === 'name' || notesPrefs.sort === 'steamid') ? 'asc' : 'desc';
+      saveNotesPrefs();
+      updateNotesSortDirButton();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesSortDirBtn) {
+    notesSortDirBtn.addEventListener('click', () => {
+      notesPrefs.dir = notesPrefs.dir === 'asc' ? 'desc' : 'asc';
+      saveNotesPrefs();
+      updateNotesSortDirButton();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesTagFilter) {
+    notesTagFilter.addEventListener('change', () => {
+      notesPrefs.tag = notesTagFilter.value;
+      saveNotesPrefs();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesStatusFilter) {
+    notesStatusFilter.addEventListener('change', () => {
+      notesPrefs.status = notesStatusFilter.value;
+      saveNotesPrefs();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesPeriodFilter) {
+    notesPeriodFilter.addEventListener('change', () => {
+      notesPrefs.period = notesPeriodFilter.value;
+      saveNotesPrefs();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesFavFilter) {
+    notesFavFilter.addEventListener('change', () => {
+      notesPrefs.favOnly = notesFavFilter.checked;
+      saveNotesPrefs();
+      renderNotesList(modalSearchInput.value);
+    });
+  }
+  if (notesResetFiltersBtn) {
+    notesResetFiltersBtn.addEventListener('click', () => {
+      notesPrefs = { ...notesPrefs, tag: 'all', status: 'all', period: 'all', favOnly: false };
+      saveNotesPrefs();
+      modalSearchInput.value = '';
+      syncNotesFilterControls();
+      renderNotesList('');
+    });
+  }
+  if (notesBulkClearBtn) {
+    notesBulkClearBtn.addEventListener('click', () => {
+      selectedNoteKeys.clear();
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    });
+  }
+  if (notesBulkDeleteBtn) {
+    notesBulkDeleteBtn.addEventListener('click', async () => {
+      const keys = Array.from(selectedNoteKeys);
+      for (const key of keys) {
+        try { await deleteNoteEntry(key); } catch (e) { console.error('bulk delete failed:', e); }
+      }
+      selectedNoteKeys.clear();
+      updateNotesBulkBar();
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    });
+  }
+  if (notesBulkTagBtn) {
+    notesBulkTagBtn.addEventListener('click', async () => {
+      const tagName = notesBulkTagSelect && notesBulkTagSelect.value ? notesBulkTagSelect.value : '';
+      if (!tagName) return;
+      const keys = Array.from(selectedNoteKeys);
+      for (const key of keys) {
+        const raw = await readNoteRaw(key);
+        if (raw === undefined) continue;
+        const base = (raw && typeof raw === 'object') ? { ...raw } : (typeof raw === 'string' ? { text: raw } : {});
+        const current = base.text || '';
+        if (current.toLowerCase().includes(tagName.toLowerCase())) continue;
+        const updatedText = current.trim() ? `${current.trim()}, ${tagName}` : tagName;
+        try { await saveNoteEntryText(key, updatedText); } catch (e) { console.error('bulk tag failed:', e); }
+      }
+      renderNotesList(modalSearchInput.value, { keepScroll: true });
+    });
   }
 
   if (notesTabNotesBtn) {
@@ -2229,23 +3421,170 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   viewAllNotesBtn.addEventListener('click', () => {
     modalSearchInput.value = '';
+    syncNotesFilterControls();
     renderNotesList();
     allNotesModal.classList.remove('hidden');
   });
 
   closeModalBtn.addEventListener('click', () => {
+    editingNoteKey = null;
     allNotesModal.classList.add('hidden');
   });
 
   allNotesModal.addEventListener('click', (e) => {
     if (e.target === allNotesModal) {
+      editingNoteKey = null;
       allNotesModal.classList.add('hidden');
     }
   });
 
   modalSearchInput.addEventListener('input', () => {
-    renderNotesList(modalSearchInput.value);
+    clearTimeout(modalSearchTimer);
+    modalSearchTimer = setTimeout(() => {
+      renderNotesList(modalSearchInput.value);
+    }, 150);
   });
+
+  document.addEventListener('keydown', (e) => {
+    if (!allNotesModal || allNotesModal.classList.contains('hidden')) return;
+    const active = document.activeElement;
+    const inField = active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && active.type !== 'checkbox'));
+    if (e.key === 'Escape') {
+      if (editingNoteKey) {
+        editingNoteKey = null;
+        renderNotesList(modalSearchInput.value, { keepScroll: true });
+      } else if (modalSearchInput.value) {
+        modalSearchInput.value = '';
+        renderNotesList('');
+      } else {
+        allNotesModal.classList.add('hidden');
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.key === '/' && !inField) {
+      e.preventDefault();
+      modalSearchInput.focus();
+    }
+  });
+
+  // Appearance, snippets, backups and diagnostics settings
+  if (themeSelect) {
+    themeSelect.addEventListener('change', () => {
+      currentTheme = themeSelect.value === 'light' ? 'light' : 'dark';
+      storage.set({ theme: currentTheme });
+      applyAppearance();
+    });
+  }
+  if (uiScaleSelect) {
+    uiScaleSelect.addEventListener('change', () => {
+      const scale = Number(uiScaleSelect.value) || 100;
+      currentScale = Math.max(50, Math.min(200, scale));
+      storage.set({ ui_scale: currentScale });
+      applyAppearance();
+    });
+  }
+  if (pauseTrackingCheckbox) {
+    pauseTrackingCheckbox.addEventListener('change', () => {
+      pauseTracking = pauseTrackingCheckbox.checked;
+      storage.set({ pause_tracking: pauseTracking });
+      if (pauseTracking) {
+        stopGsiPolling();
+      } else if (liveTabBtn && liveTabBtn.classList.contains('active')) {
+        startGsiPolling();
+      }
+    });
+  }
+  if (addSnippetBtn) {
+    addSnippetBtn.addEventListener('click', () => {
+      const text = (newSnippetInput ? newSnippetInput.value : '').trim();
+      if (!text) return;
+      noteSnippets.push(text);
+      if (newSnippetInput) newSnippetInput.value = '';
+      storage.set({ note_snippets: noteSnippets });
+      renderSnippets();
+    });
+  }
+  if (restoreBackupBtn) {
+    restoreBackupBtn.addEventListener('click', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      if (!confirm(dict.restoreBackupConfirm || 'Заменить заметки из бэкапа?')) return;
+      if (restoreBackupStatus) {
+        restoreBackupStatus.style.color = '';
+        restoreBackupStatus.textContent = '';
+      }
+      try {
+        const res = window.CS2 && window.CS2.notesRestoreBackup ? await window.CS2.notesRestoreBackup() : null;
+        if (res) {
+          if (restoreBackupStatus) {
+            restoreBackupStatus.style.color = '#4cd137';
+            restoreBackupStatus.textContent = `✓ ${dict.restoreBackupDone || 'Восстановлено'}`;
+          }
+          const identifier = await resolveToSteamID64(profileInput.value);
+          loadNoteForIdentifier(identifier);
+          if (allNotesModal && !allNotesModal.classList.contains('hidden')) renderNotesList(modalSearchInput.value);
+        } else if (restoreBackupStatus) {
+          restoreBackupStatus.style.color = '#ff6b6b';
+          restoreBackupStatus.textContent = dict.restoreBackupEmpty || 'Бэкап не найден';
+        }
+      } catch (err) {
+        if (restoreBackupStatus) {
+          restoreBackupStatus.style.color = '#ff6b6b';
+          restoreBackupStatus.textContent = String(err || '');
+        }
+      }
+    });
+  }
+  if (diagOverlayBtn) {
+    diagOverlayBtn.addEventListener('click', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      if (diagStatus) {
+        diagStatus.style.color = '';
+        diagStatus.textContent = dict.diagChecking || 'Проверяю...';
+      }
+      try {
+        const info = window.CS2 && window.CS2.overlayDiagnostics ? await window.CS2.overlayDiagnostics() : null;
+        if (!info || !info.cefAvailable) {
+          if (diagStatus) {
+            diagStatus.style.color = '#ff6b6b';
+            diagStatus.textContent = dict.diagOverlayUnavailable || 'Steam CEF недоступен';
+          }
+          return;
+        }
+        const text = (dict.diagOverlayOk || 'CEF доступен: целей {targets}, окно {chrome}, профилей {profiles}, трекеров {trackers}')
+          .replace('{targets}', String(info.targets || 0))
+          .replace('{chrome}', String(info.chromeTargets || 0))
+          .replace('{profiles}', String(info.profileTabs || 0))
+          .replace('{trackers}', String(info.trackerTabs || 0));
+        if (diagStatus) {
+          diagStatus.style.color = '#4cd137';
+          diagStatus.textContent = '✓ ' + text;
+        }
+      } catch (err) {
+        if (diagStatus) {
+          diagStatus.style.color = '#ff6b6b';
+          diagStatus.textContent = dict.diagOverlayUnavailable || 'Steam CEF недоступен';
+        }
+      }
+    });
+  }
+  if (diagLogBtn) {
+    diagLogBtn.addEventListener('click', async () => {
+      const dict = i18n[currentLang] || i18n.ru;
+      if (!diagLog) return;
+      if (!diagLog.classList.contains('hidden')) {
+        diagLog.classList.add('hidden');
+        return;
+      }
+      try {
+        const text = window.CS2 && window.CS2.readAppLogTail ? await window.CS2.readAppLogTail(150) : '';
+        diagLog.textContent = text || (dict.diagLogEmpty || 'Журнал пуст');
+      } catch (err) {
+        diagLog.textContent = String(err || '') || (dict.diagLogEmpty || 'Журнал пуст');
+      }
+      diagLog.classList.remove('hidden');
+    });
+  }
 
   // GSI Polling (3 seconds interval)
   function startGsiPolling() {
@@ -2263,6 +3602,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function pollGsiState() {
     const dict = i18n[currentLang] || i18n.ru;
+    if (pauseTracking) {
+      gsiIndicator.className = 'gsi-dot disconnected';
+      gsiStatusText.textContent = dict.pausedStatus || 'Слежение на паузе';
+      return;
+    }
     try {
       const data = await window.CS2.getStatus();
 
@@ -2308,8 +3652,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const expandedPlayerIds = new Set();
 
+  async function openProfileFromLive(sid) {
+    if (!sid || !/^\d{17}$/.test(String(sid))) return;
+    profileTabBtn.click();
+    const url = `https://steamcommunity.com/profiles/${sid}`;
+    profileInput.value = url;
+    errorMsg.classList.add('hidden');
+    profileInput.classList.remove('error');
+    await processInputAndLoad(url, false, 'match');
+  }
+
   async function renderLiveTeams(players) {
     try {
+      players = Array.isArray(players) ? players : [];
+      lastGsiPlayers = players;
+      const dict = i18n[currentLang] || i18n.ru;
       const steamIds = players.map(p => p.steamid || p.steamId);
       let notesMap = {};
       try {
@@ -2317,35 +3674,52 @@ document.addEventListener('DOMContentLoaded', async () => {
       } catch (e) {
         console.error('notesGet failed:', e);
       }
-      {
-        try {
-          teamTList.innerHTML = '';
-          teamCTList.innerHTML = '';
-
-          const tPlayers = players.filter(p => p.team === 'T');
-          const ctPlayers = players.filter(p => p.team === 'CT');
-
-          if (tPlayers.length === 0) {
-            const noNote = document.createElement('div');
-            noNote.className = 'no-notes';
-            noNote.textContent = '-';
-            teamTList.appendChild(noNote);
-          } else {
-            tPlayers.forEach(p => renderPlayerCard(p, teamTList, notesMap ? notesMap[p.steamid || p.steamId] : null));
-          }
-
-          if (ctPlayers.length === 0) {
-            const noNote = document.createElement('div');
-            noNote.className = 'no-notes';
-            noNote.textContent = '-';
-            teamCTList.appendChild(noNote);
-          } else {
-            ctPlayers.forEach(p => renderPlayerCard(p, teamCTList, notesMap ? notesMap[p.steamid || p.steamId] : null));
-          }
-        } catch (e) {
-          console.error('GSI Render error:', e);
+      const decorated = players.map(player => {
+        const sid = player.steamid || player.steamId;
+        const noteData = notesMap ? notesMap[sid] : null;
+        const noteText = typeof noteData === 'string' ? noteData : (noteData && typeof noteData === 'object' ? (noteData.text || '') : '');
+        const tags = getMatchedTags(noteText);
+        const hasNote = !!noteText.trim();
+        const hasViews = !!(noteData && typeof noteData === 'object' && (getEntryViewCount(noteData) > 0 || getEntryViews(noteData).length > 0));
+        const isDanger = tags.some(tag => tag.color === 'danger');
+        return { player, noteData, noteText, tags, hasNote, hasViews, isDanger };
+      });
+      if (matchSummary) {
+        if (decorated.length) {
+          const noted = decorated.filter(item => item.hasNote || item.hasViews).length;
+          const tagged = decorated.filter(item => item.hasNote).length;
+          const danger = decorated.filter(item => item.isDanger).length;
+          matchSummary.textContent = (dict.matchSummary || 'Знакомых: {noted} · с заметками: {tagged} · опасных: {danger}')
+            .replace('{noted}', String(noted))
+            .replace('{tagged}', String(tagged))
+            .replace('{danger}', String(danger));
+        } else {
+          matchSummary.textContent = '';
         }
       }
+      let list = decorated;
+      if (liveFilter === 'noted') list = list.filter(item => item.hasNote || item.hasViews);
+      else if (liveFilter === 'danger') list = list.filter(item => item.isDanger);
+      if (liveSort === 'name') {
+        list = [...list].sort((a, b) => sanitizeNickname(a.player.name).localeCompare(sanitizeNickname(b.player.name), undefined, { sensitivity: 'base' }));
+      } else if (liveSort === 'noted') {
+        list = [...list].sort((a, b) => Number(b.hasNote || b.hasViews) - Number(a.hasNote || a.hasViews));
+      }
+      teamTList.innerHTML = '';
+      teamCTList.innerHTML = '';
+      const renderTeam = (team, container) => {
+        const teamItems = list.filter(item => item.player.team === team);
+        if (!teamItems.length) {
+          const noNote = document.createElement('div');
+          noNote.className = 'no-notes';
+          noNote.textContent = (liveFilter !== 'all' || liveSort !== 'default') ? (dict.liveFilterEmpty || '-') : '-';
+          container.appendChild(noNote);
+          return;
+        }
+        teamItems.forEach(item => renderPlayerCard(item.player, container, item.noteData));
+      };
+      renderTeam('T', teamTList);
+      renderTeam('CT', teamCTList);
     } catch (e) {
       console.error('GSI Render error:', e);
     }
@@ -2353,6 +3727,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderPlayerCard(player, container, noteData) {
     try {
+      const dict = i18n[currentLang] || i18n.ru;
       const card = document.createElement('div');
       const hp = player.hp !== undefined ? player.hp : 100;
       const isDead = hp === 0;
@@ -2380,6 +3755,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         rawNoteText = noteData;
       } else if (noteData && typeof noteData === 'object') {
         rawNoteText = noteData.text || '';
+      }
+      if (getMatchedTags(rawNoteText).some(tag => tag.color === 'danger')) {
+        card.classList.add('has-danger');
       }
 
       const currentName = sanitizeNickname(player.name);
@@ -2511,6 +3889,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       const trackersDiv = document.createElement('div');
       trackersDiv.className = 'live-player-trackers';
 
+      if (sid) {
+        const profileBtn = document.createElement('button');
+        profileBtn.className = 'live-tracker-link live-profile-link';
+        profileBtn.textContent = dict.liveProfileBtn || 'Профиль';
+        profileBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await openProfileFromLive(sid);
+        });
+        trackersDiv.appendChild(profileBtn);
+      }
+
       const trackers = [
         { label: 'CST', url: `https://cstracker.gg/players/${sid}` },
         { label: 'CS2T', url: `https://cs2tracker.gg/stats/${sid}` },
@@ -2594,7 +3983,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.14.2</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.15.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
@@ -2651,6 +4040,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (window.CS2 && window.CS2.onOverlayProfile) {
     window.CS2.onOverlayProfile(async (payload) => {
+      if (pauseTracking) return;
       const url = payload && payload.url;
       if (!url) return;
       await applyOverlayProfileUrl(url);

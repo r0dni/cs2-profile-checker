@@ -262,8 +262,11 @@ pub fn cloud_set_config(
     state: State<'_, AppState>,
     enabled: bool,
     token: String,
+    folder: Option<String>,
 ) -> Result<Value, String> {
-    state.cloud.set_config(enabled, &token)
+    state
+        .cloud
+        .set_config(enabled, &token, folder.as_deref().unwrap_or(""))
 }
 
 #[tauri::command]
@@ -733,11 +736,70 @@ pub async fn open_tracker(url: String) -> Result<(), String> {
     }
 }
 
+fn is_tracker_url(url: &str) -> bool {
+    let u = url.to_ascii_lowercase();
+    ["cstracker.gg", "cs2tracker.gg", "faceitfinder.com", "csstats.gg"]
+        .iter()
+        .any(|host| u.contains(host))
+}
+
+fn tracker_page_count(targets: &[Value]) -> usize {
+    targets
+        .iter()
+        .filter(|t| {
+            t.get("type").and_then(|v| v.as_str()) == Some("page")
+                && is_tracker_url(&target_url(t))
+        })
+        .count()
+}
+
+/// Make room for one more tracker tab when the configured limit is set.
+/// Returns false when the limit is reached and closing old tabs is disabled.
+async fn ensure_tracker_capacity(
+    max_tabs: usize,
+    close_old: bool,
+    wanted_url: &str,
+) -> Result<bool, String> {
+    let targets = fetch_cef_targets()
+        .await
+        .ok_or_else(|| "Steam CEF endpoint unavailable".to_string())?;
+    if targets
+        .iter()
+        .any(|t| is_same_tracker_page(&target_url(t), wanted_url))
+    {
+        return Ok(true);
+    }
+    if tracker_page_count(&targets) < max_tabs {
+        return Ok(true);
+    }
+    if !close_old {
+        return Ok(false);
+    }
+    let oldest = targets.iter().find(|t| {
+        t.get("type").and_then(|v| v.as_str()) == Some("page")
+            && is_tracker_url(&target_url(t))
+    });
+    if let Some(target) = oldest {
+        if let Some(ws) = target_ws(target) {
+            let _ = cdp_commands(&ws, vec![json!({"method": "Page.close"})]).await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Open tracker pages in the Steam overlay browser (one tab per URL, no
-/// duplicates, never a separate window or external browser). Callers show a
-/// warning in the UI when the overlay is not available or a tab fails.
+/// duplicates, never a separate window or external browser). `max_tabs` limits
+/// the number of open tracker tabs; with `close_old` the oldest tracker tab is
+/// closed to make room. Callers show a warning in the UI when the overlay is
+/// not available or a tab fails.
 #[tauri::command]
-pub async fn open_trackers_overlay(urls: Vec<String>) -> Result<Value, String> {
+pub async fn open_trackers_overlay(
+    urls: Vec<String>,
+    max_tabs: Option<usize>,
+    close_old: Option<bool>,
+) -> Result<Value, String> {
     if urls.iter().any(|url| !is_http_url(url)) {
         return Err("Invalid URL".to_string());
     }
@@ -756,6 +818,8 @@ pub async fn open_trackers_overlay(urls: Vec<String>) -> Result<Value, String> {
         return Err("Steam overlay browser is not open".to_string());
     }
 
+    let max_tabs = max_tabs.unwrap_or(0);
+    let close_old = close_old.unwrap_or(false);
     let total = urls.len();
     let mut opened = 0usize;
     let mut skipped = 0usize;
@@ -763,6 +827,25 @@ pub async fn open_trackers_overlay(urls: Vec<String>) -> Result<Value, String> {
     let mut first_error: Option<String> = None;
 
     for (index, url) in urls.iter().enumerate() {
+        if max_tabs > 0 {
+            match ensure_tracker_capacity(max_tabs, close_old, url).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    skipped += 1;
+                    continue;
+                }
+                Err(err) => {
+                    failed += 1;
+                    app_log(format!(
+                        "open_trackers_overlay: capacity check failed for {url}: {err}"
+                    ));
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                    continue;
+                }
+            }
+        }
         match open_url_in_overlay(url).await {
             Ok(true) => {
                 opened += 1;
@@ -838,13 +921,122 @@ pub fn toggle_window(app: AppHandle) {
     toggle_main_window(&app);
 }
 
+fn secure_account_name(kind: &str) -> Result<&'static str, String> {
+    match kind {
+        "faceit" => Ok("faceit_api_key"),
+        "steam" => Ok("steam_api_key"),
+        _ => Err("Unknown key kind".to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn secure_get_key(kind: String) -> Result<String, String> {
+    let account = secure_account_name(&kind)?;
+    let entry = keyring::Entry::new("cs2-profile-checker", account).map_err(|e| e.to_string())?;
+    match entry.get_password() {
+        Ok(value) => Ok(value),
+        Err(keyring::Error::NoEntry) => Ok(String::new()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn secure_set_key(kind: String, value: String) -> Result<(), String> {
+    let account = secure_account_name(&kind)?;
+    let entry = keyring::Entry::new("cs2-profile-checker", account).map_err(|e| e.to_string())?;
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        match entry.delete_credential() {
+            Ok(()) => Ok(()),
+            Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        }
+    } else {
+        entry.set_password(trimmed).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+pub fn notes_restore_backup(state: State<'_, AppState>) -> Result<Value, String> {
+    state.notes.restore_backup()
+}
+
+#[tauri::command]
+pub fn recent_players_clear(state: State<'_, AppState>) -> bool {
+    state.recent.clear();
+    true
+}
+
+#[tauri::command]
+pub async fn overlay_diagnostics() -> Value {
+    match fetch_cef_targets().await {
+        None => json!({
+            "cefAvailable": false,
+            "targets": 0,
+            "chromeTargets": 0,
+            "profileTabs": 0,
+            "trackerTabs": 0
+        }),
+        Some(list) => {
+            let chrome = list
+                .iter()
+                .filter(|t| target_url(t).contains("createflags=4370"))
+                .count();
+            let profiles = list
+                .iter()
+                .filter(|t| is_profile_url(&target_url(t)))
+                .count();
+            let trackers = list
+                .iter()
+                .filter(|t| {
+                    t.get("type").and_then(|v| v.as_str()) == Some("page")
+                        && is_tracker_url(&target_url(t))
+                })
+                .count();
+            json!({
+                "cefAvailable": true,
+                "targets": list.len(),
+                "chromeTargets": chrome,
+                "profileTabs": profiles,
+                "trackerTabs": trackers
+            })
+        }
+    }
+}
+
+#[tauri::command]
+pub fn read_app_log_tail(lines: Option<usize>) -> String {
+    let count = lines.unwrap_or(150).clamp(1, 1000);
+    let Some(dir) = crate::util::data_dir() else {
+        return String::new();
+    };
+    let Ok(text) = std::fs::read_to_string(dir.join("app.log")) else {
+        return String::new();
+    };
+    let all: Vec<&str> = text.lines().collect();
+    let start = all.len().saturating_sub(count);
+    all[start..].join("\n")
+}
+
 #[tauri::command]
 pub async fn save_text_file(file_name: String, content: String) -> Result<Option<String>, String> {
     let path = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_file_name(&file_name)
-            .add_filter("JSON", &["json"])
-            .save_file()
+        let mut dialog = rfd::FileDialog::new().set_file_name(&file_name);
+        let ext = file_name
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !ext.is_empty() {
+            let label = match ext.as_str() {
+                "json" => "JSON",
+                "csv" => "CSV",
+                "md" => "Markdown",
+                _ => "Файл",
+            };
+            dialog = dialog.add_filter(label, &[ext.as_str()]);
+        }
+        dialog.save_file()
     })
     .await
     .map_err(|e| e.to_string())?;

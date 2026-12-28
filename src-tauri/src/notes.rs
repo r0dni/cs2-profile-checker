@@ -114,6 +114,11 @@ impl NotesStore {
             }
             _ => Map::new(),
         };
+        let old_text = obj
+            .get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let mut nickname = obj
             .get("lastName")
             .and_then(|v| v.as_str())
@@ -145,13 +150,30 @@ impl NotesStore {
         if !nickname.is_empty() && !names.iter().any(|n| n == &nickname) {
             names.push(nickname.clone());
         }
+        let now = crate::util::iso_now();
+        if old_text != text && !old_text.is_empty() {
+            let mut history: Vec<Value> = obj
+                .get("textHistory")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            history.push(json!({ "at": now, "text": old_text }));
+            if history.len() > 20 {
+                let skip = history.len() - 20;
+                history.drain(0..skip);
+            }
+            obj.insert("textHistory".to_string(), Value::Array(history));
+        }
+        if !obj.contains_key("createdAt") {
+            obj.insert("createdAt".to_string(), Value::String(now.clone()));
+        }
         obj.insert("text".to_string(), Value::String(text.to_string()));
         obj.insert("lastName".to_string(), Value::String(nickname));
         obj.insert(
             "namesHistory".to_string(),
             Value::Array(names.into_iter().map(Value::String).collect()),
         );
-        obj.insert("updatedAt".to_string(), Value::String(crate::util::iso_now()));
+        obj.insert("updatedAt".to_string(), Value::String(now));
         let note = Value::Object(obj);
         self.set(key.to_string(), note.clone())?;
         Ok(note)
@@ -160,7 +182,7 @@ impl NotesStore {
     /// Append a profile view event (full history with date and source) to the
     /// player's record, preserving note text/nickname fields.
     pub fn record_view(&self, key: &str, source: &str) -> Result<Value, String> {
-        if source != "overlay" && source != "input" {
+        if source != "overlay" && source != "input" && source != "match" {
             return Err("Invalid view source".to_string());
         }
         let existing = self.get(key);
@@ -186,6 +208,9 @@ impl NotesStore {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string())
             .unwrap_or_else(|| now.clone());
+        if !obj.contains_key("createdAt") {
+            obj.insert("createdAt".to_string(), Value::String(now.clone()));
+        }
         obj.insert("views".to_string(), Value::Array(views.clone()));
         obj.insert("viewCount".to_string(), json!(views.len()));
         obj.insert("firstViewedAt".to_string(), Value::String(first_viewed));
@@ -193,6 +218,18 @@ impl NotesStore {
         let record = Value::Object(obj);
         self.set(key.to_string(), record.clone())?;
         Ok(record)
+    }
+
+    /// Replace current notes with the latest `notes.json.bak` backup.
+    pub fn restore_backup(&self) -> Result<Value, String> {
+        let backup = self.path.with_extension("json.bak");
+        let text = fs::read_to_string(&backup).map_err(|e| e.to_string())?;
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let Value::Object(map) = parsed else {
+            return Err("backup is not a JSON object".to_string());
+        };
+        self.replace_all(map)?;
+        Ok(self.get_all())
     }
 
     fn persist(&self) -> Result<(), String> {
@@ -205,6 +242,18 @@ impl NotesStore {
         fs::write(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
         if self.path.exists() {
             let backup = self.path.with_extension("json.bak");
+            // Rotate .bak -> .bak.1 -> ... -> .bak.5 before saving a new backup.
+            for index in (1..=5).rev() {
+                let from = if index == 1 {
+                    backup.clone()
+                } else {
+                    self.path.with_extension(format!("json.bak.{}", index - 1))
+                };
+                let to = self.path.with_extension(format!("json.bak.{}", index));
+                if from.exists() {
+                    let _ = fs::rename(&from, &to);
+                }
+            }
             let _ = fs::copy(&self.path, &backup);
         }
         fs::rename(&tmp, &self.path).map_err(|e| {
@@ -231,5 +280,59 @@ fn load_notes(path: &PathBuf) -> Map<String, Value> {
             app_log(format!("notes.json parse failed: {err}"));
             Map::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "cs2-notes-{name}-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ))
+    }
+
+    #[test]
+    fn update_text_keeps_history_and_restore_backup_works() {
+        let path = temp_path("history");
+        let store = NotesStore::with_path(path.clone());
+        let first = store
+            .update_text("76561198000000001", "first", Some("Nick"), None)
+            .unwrap();
+        assert_eq!(first["text"], json!("first"));
+        assert_eq!(first["lastName"], json!("Nick"));
+        assert!(first.get("createdAt").is_some());
+        let second = store
+            .update_text("76561198000000001", "second", None, None)
+            .unwrap();
+        let history = second["textHistory"].as_array().unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["text"], json!("first"));
+        let restored = store.restore_backup().unwrap();
+        assert_eq!(restored["76561198000000001"]["text"], json!("first"));
+        assert_eq!(
+            store.get("76561198000000001").unwrap()["text"],
+            json!("first")
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn record_view_accepts_match_source() {
+        let path = temp_path("view");
+        let store = NotesStore::with_path(path.clone());
+        let record = store
+            .record_view("76561198000000002", "match")
+            .unwrap();
+        assert_eq!(record["viewCount"], json!(1));
+        assert!(record.get("createdAt").is_some());
+        assert!(store.record_view("76561198000000002", "bogus").is_err());
+        let _ = fs::remove_file(path);
     }
 }

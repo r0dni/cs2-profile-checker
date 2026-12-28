@@ -155,7 +155,7 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
-    if (host && (host.dataset.panelVersion !== '5' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
+    if (host && (host.dataset.panelVersion !== '6' || !host.__cs2pc || !host.shadowRoot || !host.shadowRoot.querySelector('textarea.note') || !host.shadowRoot.querySelector('.tags'))) {
       host.remove();
       host = null;
     }
@@ -234,12 +234,16 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       const saveBtn = shadow.querySelector('[data-act="save"]');
       const statusEl = shadow.querySelector('.status');
       host.__cs2pc = { payload: P, dirty: false, saving: false };
-      host.dataset.panelVersion = '5';
+      host.dataset.panelVersion = '6';
       noteEl.addEventListener('input', () => {
         host.__cs2pc.dirty = true;
         statusEl.className = 'status';
         statusEl.textContent = 'Не сохранено';
         applyNoteColor();
+        if (host.__cs2pc.autoTimer) clearTimeout(host.__cs2pc.autoTimer);
+        host.__cs2pc.autoTimer = setTimeout(() => {
+          if (host.__cs2pc && host.__cs2pc.dirty && !host.__cs2pc.saving) saveNote();
+        }, 1500);
       });
       noteEl.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -281,6 +285,10 @@ const NOTES_PANEL_SCRIPT: &str = r#"(() => {
       function saveNote() {
         const st = host.__cs2pc;
         if (!st || st.saving) return;
+        if (st.autoTimer) {
+          clearTimeout(st.autoTimer);
+          st.autoTimer = null;
+        }
         st.saving = true;
         saveBtn.disabled = true;
         st.pendingText = noteEl.value;

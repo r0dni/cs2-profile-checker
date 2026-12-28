@@ -14,8 +14,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_API_BASE: &str = "https://cloud-api.yandex.net/v1/disk";
 const CLOUD_FOLDER: &str = "disk:/CS2 Profile Checker";
-const CLOUD_NOTES_PATH: &str = "disk:/CS2 Profile Checker/notes.json";
-const CLOUD_TAGS_PATH: &str = "disk:/CS2 Profile Checker/tags.json";
 const APP_NOTES_PATH: &str = "app:/notes.json";
 const APP_TAGS_PATH: &str = "app:/tags.json";
 const MAX_CLOUD_FILE_BYTES: u64 = 50 * 1024 * 1024;
@@ -34,6 +32,8 @@ struct CloudConfig {
     enabled: bool,
     #[serde(default)]
     token: String,
+    #[serde(default)]
+    folder: String,
     #[serde(default)]
     account_key: String,
     #[serde(default)]
@@ -137,31 +137,36 @@ impl CloudSync {
             "lastStatus": cfg.last_status,
             "lastError": cfg.last_error,
             "lastMessage": cfg.last_message,
-            "folder": "Папка приложения на Яндекс.Диске"
+            "folder": cfg.folder
         })
     }
 
-    pub fn set_config(&self, enabled: bool, token: &str) -> Result<Value, String> {
+    pub fn set_config(&self, enabled: bool, token: &str, folder: &str) -> Result<Value, String> {
         let token = normalize_token(token);
         let new_key = account_key(&token);
+        let clean_folder = normalize_folder(folder);
         let mut cfg = self.config.lock().unwrap();
         let account_changed = cfg.account_key != new_key;
-        if !account_changed && cfg.enabled == enabled && cfg.token == token {
+        let folder_changed = cfg.folder != clean_folder;
+        if !account_changed && !folder_changed && cfg.enabled == enabled && cfg.token == token {
             drop(cfg);
             return Ok(self.public_config());
         }
-        if account_changed {
-            cfg.account_key = new_key;
+        if account_changed || folder_changed {
             cfg.last_sync_at.clear();
             cfg.last_status.clear();
             cfg.last_error.clear();
             cfg.last_message.clear();
-            // Never reuse a merge base from a different Yandex account/token.
+            // Never reuse a merge base from a different account or cloud folder.
             let _ = fs::remove_file(&self.base_notes_path);
             let _ = fs::remove_file(&self.base_tags_path);
         }
+        if account_changed {
+            cfg.account_key = new_key;
+        }
         cfg.enabled = enabled;
         cfg.token = token;
+        cfg.folder = clean_folder;
         let snapshot = cfg.clone();
         drop(cfg);
         persist_config(&self.path, &snapshot)?;
@@ -169,39 +174,54 @@ impl CloudSync {
         Ok(self.public_config())
     }
 
+    /// Folder on the whole Disk: the configured one or the default folder.
+    fn disk_folder(&self) -> String {
+        let folder = self.config_snapshot().folder;
+        let clean = normalize_folder(&folder);
+        if clean.is_empty() {
+            CLOUD_FOLDER.to_string()
+        } else {
+            format!("disk:/{clean}")
+        }
+    }
+
     /// Validate the token and choose the available storage mode:
     /// preferred is the isolated Yandex app folder (`app:/`), fallback is an
     /// explicit folder on the whole Disk (`disk:/CS2 Profile Checker`).
     async fn probe_layout(&self, token: &str) -> Result<(CloudLayout, String), CloudError> {
         let url = format!("{}/resources", self.api_base);
-        let resp = self
-            .client
-            .get(&url)
-            .query(&[("path", "app:/")])
-            .header("Authorization", format!("OAuth {token}"))
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| CloudError::new("network", network_detail(&e)))?;
-        let status = resp.status();
-        if status.is_success() {
-            let meta: Value = resp.json().await.unwrap_or(Value::Null);
-            let name = meta
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let message = if name.is_empty() {
-                "Яндекс.Диск: папка приложения".to_string()
-            } else {
-                format!("Яндекс.Диск: папка приложения «{name}»")
-            };
-            return Ok((CloudLayout::AppFolder, message));
+        let custom_folder = !normalize_folder(&self.config_snapshot().folder).is_empty();
+        let mut app_detail = String::new();
+        if !custom_folder {
+            let resp = self
+                .client
+                .get(&url)
+                .query(&[("path", "app:/")])
+                .header("Authorization", format!("OAuth {token}"))
+                .header("Accept", "application/json")
+                .send()
+                .await
+                .map_err(|e| CloudError::new("network", network_detail(&e)))?;
+            let status = resp.status();
+            if status.is_success() {
+                let meta: Value = resp.json().await.unwrap_or(Value::Null);
+                let name = meta
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let message = if name.is_empty() {
+                    "Яндекс.Диск: папка приложения".to_string()
+                } else {
+                    format!("Яндекс.Диск: папка приложения «{name}»")
+                };
+                return Ok((CloudLayout::AppFolder, message));
+            }
+            if status.as_u16() == 401 {
+                return Err(status_error(status, ""));
+            }
+            app_detail = resp.text().await.unwrap_or_default();
         }
-        if status.as_u16() == 401 {
-            return Err(status_error(status, ""));
-        }
-        let app_detail = resp.text().await.unwrap_or_default();
 
         let root_resp = self
             .client
@@ -214,7 +234,11 @@ impl CloudSync {
             .map_err(|e| CloudError::new("network", network_detail(&e)))?;
         let root_status = root_resp.status();
         if root_status.is_success() {
-            let mut message = "Яндекс.Диск".to_string();
+            let folder_name = self
+                .disk_folder()
+                .trim_start_matches("disk:/")
+                .to_string();
+            let mut message = format!("Яндекс.Диск · папка {folder_name}");
             if let Ok(info) = self.api_get_disk(token).await {
                 let login = info
                     .get("user")
@@ -222,7 +246,7 @@ impl CloudSync {
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 if !login.is_empty() {
-                    message = format!("Яндекс.Диск: {login}");
+                    message = format!("Яндекс.Диск: {login} · папка {folder_name}");
                 }
             }
             return Ok((CloudLayout::DiskFolder, message));
@@ -313,11 +337,17 @@ impl CloudSync {
             self.ensure_folder(token).await?;
         }
         let (notes_path, tags_path) = match layout {
-            CloudLayout::AppFolder => (APP_NOTES_PATH, APP_TAGS_PATH),
-            CloudLayout::DiskFolder => (CLOUD_NOTES_PATH, CLOUD_TAGS_PATH),
+            CloudLayout::AppFolder => (APP_NOTES_PATH.to_string(), APP_TAGS_PATH.to_string()),
+            CloudLayout::DiskFolder => {
+                let folder = self.disk_folder();
+                (
+                    format!("{folder}/notes.json"),
+                    format!("{folder}/tags.json"),
+                )
+            }
         };
 
-        let remote_notes_val = self.download_remote_json(token, notes_path).await?;
+        let remote_notes_val = self.download_remote_json(token, &notes_path).await?;
         let remote_notes: Option<Map<String, Value>> = match remote_notes_val {
             Some(Value::Object(map)) => Some(map),
             Some(_) => {
@@ -329,7 +359,7 @@ impl CloudSync {
             None => None,
         };
 
-        let remote_tags_val = self.download_remote_json(token, tags_path).await?;
+        let remote_tags_val = self.download_remote_json(token, &tags_path).await?;
         let remote_tags: Option<Vec<Value>> = match remote_tags_val {
             Some(Value::Array(items)) => Some(items),
             Some(_) => {
@@ -392,11 +422,11 @@ impl CloudSync {
         let upload_tags = remote_tags_cmp.as_ref() != Some(&applied_tags_val);
 
         if upload_notes {
-            self.upload_remote_json(token, notes_path, &merged_notes_val)
+            self.upload_remote_json(token, &notes_path, &merged_notes_val)
                 .await?;
         }
         if upload_tags {
-            self.upload_remote_json(token, tags_path, &applied_tags_val)
+            self.upload_remote_json(token, &tags_path, &applied_tags_val)
                 .await?;
         }
 
@@ -432,10 +462,11 @@ impl CloudSync {
 
     async fn ensure_folder(&self, token: &str) -> Result<(), CloudError> {
         let url = format!("{}/resources", self.api_base);
+        let folder = self.disk_folder();
         let resp = self
             .client
             .put(&url)
-            .query(&[("path", CLOUD_FOLDER)])
+            .query(&[("path", folder.as_str())])
             .header("Authorization", format!("OAuth {token}"))
             .header("Accept", "application/json")
             .send()
@@ -629,6 +660,15 @@ fn normalize_token(token: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+fn normalize_folder(folder: &str) -> String {
+    let trimmed = folder.trim().trim_matches('/');
+    let trimmed = trimmed
+        .strip_prefix("disk:/")
+        .or_else(|| trimmed.strip_prefix("disk:"))
+        .unwrap_or(trimmed);
+    trimmed.trim_matches('/').to_string()
 }
 
 fn account_key(token: &str) -> String {
@@ -1054,7 +1094,7 @@ mod tests {
             dir.join("base-tags.json"),
             base,
         );
-        let cfg = cloud.set_config(true, "OAuth test-token").unwrap();
+        let cfg = cloud.set_config(true, "OAuth test-token", "").unwrap();
         assert_eq!(cfg["enabled"], json!(true));
         assert_eq!(cfg["hasToken"], json!(true));
 

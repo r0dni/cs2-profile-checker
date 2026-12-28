@@ -3,7 +3,7 @@
 
 Десктоп-помощник для Counter-Strike 2: компактное окно поверх игры, локальный GSI-сервер, панель заметок в оверлее Steam, быстрые теги, история просмотров, недавние игроки, FACEIT/Steam-бейджи и синхронизация заметок с Яндекс.Диском.
 
-Актуальная версия: **1.14.1**. Основное приложение — **Tauri 2 + Rust + WebView2**. В репозитории также остаётся legacy Chrome-расширение и Node-сервер (`popup.*`, `manifest.json`, `gsi/server.js`) — для старых пользователей и тестов.
+Актуальная версия: **1.15.0**. Основное приложение — **Tauri 2 + Rust + WebView2**. В репозитории также остаётся legacy Chrome-расширение и Node-сервер (`popup.*`, `manifest.json`, `gsi/server.js`) — для старых пользователей и тестов.
 
 ## Возможности
 
@@ -111,7 +111,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # тесты Rust-мод
 
 A Counter-Strike 2 companion: a compact always-on-top window, local GSI server, notes panel inside the Steam overlay, quick tags, view history, recent players, FACEIT/Steam badges and Yandex.Disk sync.
 
-Current version: **1.14.1**. The main app is **Tauri 2 + Rust + WebView2**. The old Chrome extension and Node server remain in the repository as a legacy option (`popup.*`, `manifest.json`, `gsi/server.js`).
+Current version: **1.15.0**. The main app is **Tauri 2 + Rust + WebView2**. The old Chrome extension and Node server remain in the repository as a legacy option (`popup.*`, `manifest.json`, `gsi/server.js`).
 
 ## Highlights
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "CS2 Profile Checker",
-  "version": "1.14.2",
+  "version": "1.15.0",
   "identifier": "com.r0dni.cs2profilechecker",
   "build": {
     "frontendDist": "../ui"

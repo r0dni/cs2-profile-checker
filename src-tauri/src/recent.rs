@@ -91,6 +91,11 @@ impl RecentStore {
         self.persist();
     }
 
+    pub fn clear(&self) {
+        self.items.lock().unwrap().clear();
+        self.persist();
+    }
+
     fn persist(&self) {
         let snapshot = Value::Array(self.items.lock().unwrap().clone());
         let Some(parent) = self.path.parent() else {
@@ -181,6 +186,8 @@ mod tests {
         assert_eq!(arr[0]["name"], json!("Player 24"));
         let reloaded = RecentStore::with_path(path.clone());
         assert_eq!(reloaded.list().as_array().unwrap().len(), 20);
+        store.clear();
+        assert!(store.list().as_array().unwrap().is_empty());
         let _ = fs::remove_file(path);
     }
 }

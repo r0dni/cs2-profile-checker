@@ -83,11 +83,16 @@
           </div>
         </div>
 
+        <div class="section-title" data-i18n="snippetsTitle">Шаблоны заметок</div>
+        <div id="snippetButtons" class="snippets-row"></div>
+
         <div class="data-actions-row">
           <button id="exportBtn" class="data-btn" data-i18n="exportBtn">📥 Экспорт</button>
+          <button id="exportCsvBtn" class="data-btn" data-i18n="exportCsvBtn">📊 CSV</button>
+          <button id="exportMdBtn" class="data-btn" data-i18n="exportMdBtn">📝 MD</button>
           <button id="importBtn" class="data-btn" data-i18n="importBtn">📤 Импорт</button>
           <button id="viewAllNotesBtn" class="data-btn" data-i18n="viewAllNotesBtn">📋 Все заметки</button>
-          <input type="file" id="importFileInput" accept=".json" style="display: none;">
+          <input type="file" id="importFileInput" accept=".json,.csv,.md,.txt" style="display: none;">
         </div>
       </div>
 
@@ -121,6 +126,20 @@
             <span id="matchMap">Карта: -</span>
             <span id="matchScore">Счет: 0 : 0</span>
           </div>
+          <div id="matchSummary" class="match-summary"></div>
+        </div>
+
+        <div class="live-toolbar">
+          <select id="liveFilterSelect" class="notes-select">
+            <option value="all">Все игроки</option>
+            <option value="noted">С заметками</option>
+            <option value="danger">Опасные</option>
+          </select>
+          <select id="liveSortSelect" class="notes-select">
+            <option value="default">По умолчанию</option>
+            <option value="name">По имени</option>
+            <option value="noted">Сначала с заметками</option>
+          </select>
         </div>
 
         <div class="live-teams-container">
@@ -207,6 +226,37 @@
             <label><input type="checkbox" id="autoOpenFaceit"> Faceit Finder</label>
             <label><input type="checkbox" id="autoOpenCsstats"> CSStats</label>
           </div>
+          <div class="checkbox-group">
+            <label><input type="checkbox" id="autoOpenSkipViewed"> <span data-i18n="autoOpenSkipViewedLabel">Не открывать для уже просмотренных</span></label>
+            <label><input type="checkbox" id="autoOpenCloseOld"> <span data-i18n="autoOpenCloseOldLabel">Закрывать старые вкладки трекеров сверх лимита</span></label>
+          </div>
+          <div class="api-key-row">
+            <label class="api-key-label" for="autoOpenMaxTabs" data-i18n="autoOpenMaxTabsLabel">Максимум вкладок трекеров (0 — без лимита)</label>
+            <input type="number" id="autoOpenMaxTabs" class="notes-number-input" min="0" max="30" step="1" value="0">
+          </div>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="appearanceTitle">Внешний вид</label>
+          <div class="appearance-row">
+            <select id="themeSelect">
+              <option value="dark">Тёмная</option>
+              <option value="light">Светлая</option>
+            </select>
+            <select id="uiScaleSelect">
+              <option value="90">90%</option>
+              <option value="100" selected>100%</option>
+              <option value="110">110%</option>
+              <option value="125">125%</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="setting-item checkbox-item">
+          <label>
+            <input type="checkbox" id="pauseTrackingCheckbox">
+            <span data-i18n="pauseTrackingLabel">Пауза слежения (оверлей и GSI)</span>
+          </label>
         </div>
 
         <div class="setting-item">
@@ -252,6 +302,8 @@
               <button type="button" id="toggleYandexTokenBtn" class="icon-btn pass-toggle-btn" title="Показать/скрыть">👁️</button>
             </div>
             <div class="api-key-help" data-i18n="yandexSyncHelp">Заметки, история просмотров и теги сохраняются в папке приложения на Яндекс.Диске (раздел «Приложения»). API-ключи и токен в облако не отправляются.</div>
+            <label class="api-key-label" for="cloudFolderInput" data-i18n="cloudFolderLabel">Папка на Яндекс.Диске (необязательно)</label>
+            <input type="text" id="cloudFolderInput" placeholder="CS2 Profile Checker (по умолчанию)" autocomplete="off">
             <div class="api-key-row">
               <button type="button" id="yandexCheckBtn" class="api-key-check-btn" data-i18n="checkKeyBtn">Проверить</button>
               <button type="button" id="yandexSyncBtn" class="api-key-check-btn" data-i18n="syncNowBtn">Синхронизировать</button>
@@ -278,6 +330,33 @@
             <button id="addTagBtn" class="data-btn" data-i18n="addTagBtn">Добавить</button>
           </div>
         </div>
+
+        <div class="setting-item">
+          <label data-i18n="snippetsManagerLabel">Шаблоны заметок</label>
+          <div id="snippetList" class="snippets-list"></div>
+          <div class="add-tag-form">
+            <input type="text" id="newSnippetInput" placeholder="Текст шаблона...">
+            <button id="addSnippetBtn" class="data-btn" data-i18n="addTagBtn">Добавить</button>
+          </div>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="backupTitle">Резервные копии заметок</label>
+          <div class="api-key-row">
+            <button type="button" id="restoreBackupBtn" class="api-key-check-btn" data-i18n="restoreBackupBtn">Восстановить из бэкапа</button>
+            <span id="restoreBackupStatus" class="api-key-status"></span>
+          </div>
+        </div>
+
+        <div class="setting-item">
+          <label data-i18n="diagnosticsTitle">Диагностика</label>
+          <div class="api-key-row">
+            <button type="button" id="diagOverlayBtn" class="api-key-check-btn" data-i18n="diagCheckOverlayBtn">Проверить оверлей</button>
+            <button type="button" id="diagLogBtn" class="api-key-check-btn" data-i18n="diagShowLogBtn">Показать лог</button>
+          </div>
+          <div id="diagStatus" class="api-key-status"></div>
+          <pre id="diagLog" class="diag-log hidden"></pre>
+        </div>
       </div>
     </div>
   </div>
@@ -289,13 +368,21 @@
         <h2 data-i18n="recentModalTitle">Недавние игроки</h2>
         <button id="closeRecentModalBtn" class="close-btn">✕</button>
       </div>
+      <div class="recent-toolbar">
+        <input type="text" id="recentSearchInput" placeholder="Поиск...">
+        <select id="recentSortSelect" class="notes-select">
+          <option value="time">По времени</option>
+          <option value="name">По имени</option>
+        </select>
+        <button id="recentClearBtn" type="button" class="data-btn" data-i18n="recentClearBtn">Очистить</button>
+      </div>
       <div id="recentListContainer" class="recent-list"></div>
     </div>
   </div>
 
   <!-- Modal for viewing all notes -->
   <div id="allNotesModal" class="modal hidden">
-    <div class="modal-content">
+    <div class="modal-content notes-modal-content">
       <div class="modal-header">
         <h2 data-i18n="allNotesTitle">Сохраненные заметки</h2>
         <button id="closeModalBtn" class="close-btn">✕</button>
@@ -304,11 +391,62 @@
         <button id="notesTabNotesBtn" type="button" class="tab-btn active" data-i18n="notesTabNotes">Заметки</button>
         <button id="notesTabViewedBtn" type="button" class="tab-btn" data-i18n="notesTabViewed">Просмотренные</button>
       </div>
+      <div class="notes-toolbar">
+        <select id="notesSortSelect" class="notes-select" title="Сортировка">
+          <option value="updatedAt">По свежести</option>
+          <option value="name">По нику</option>
+          <option value="lastViewedAt">По последнему просмотру</option>
+          <option value="firstViewedAt">По первому просмотру</option>
+          <option value="viewCount">По числу просмотров</option>
+          <option value="steamid">По SteamID</option>
+          <option value="createdAt">По дате добавления</option>
+        </select>
+        <button id="notesSortDirBtn" type="button" class="notes-icon-btn" title="Направление сортировки">↓</button>
+        <select id="notesTagFilter" class="notes-select" title="Фильтр по тегу"></select>
+        <select id="notesStatusFilter" class="notes-select" title="Фильтр по просмотрам">
+          <option value="all">Все</option>
+          <option value="viewed">Просмотренные</option>
+          <option value="unviewed">Непросмотренные</option>
+          <option value="views3">3+ просмотров</option>
+        </select>
+        <select id="notesPeriodFilter" class="notes-select" title="Период">
+          <option value="all">За всё время</option>
+          <option value="today">Сегодня</option>
+          <option value="week">7 дней</option>
+          <option value="month">30 дней</option>
+        </select>
+        <label class="notes-fav-filter" title="Только избранные"><input type="checkbox" id="notesFavFilter"> ★</label>
+        <button id="notesResetFiltersBtn" type="button" class="notes-icon-btn" title="Сбросить фильтры">✕</button>
+      </div>
       <div class="modal-search">
         <input type="text" id="modalSearchInput" placeholder="Поиск по SteamID или заметке...">
+        <span id="notesCountLabel" class="notes-count"></span>
+      </div>
+      <div id="notesBulkBar" class="notes-bulk-bar hidden">
+        <span id="notesBulkLabel"></span>
+        <button id="notesBulkDeleteBtn" type="button" class="notes-bulk-btn danger">Удалить</button>
+        <select id="notesBulkTagSelect" class="notes-select"></select>
+        <button id="notesBulkTagBtn" type="button" class="notes-bulk-btn">+ тег</button>
+        <button id="notesBulkClearBtn" type="button" class="notes-bulk-btn">Снять</button>
       </div>
       <div id="notesListContainer" class="notes-list">
         <!-- Notes dynamically populated here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Import preview modal -->
+  <div id="importPreviewModal" class="modal hidden">
+    <div class="modal-content import-modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="importPreviewTitle">Импорт заметок</h2>
+        <button id="closeImportPreviewBtn" class="close-btn">✕</button>
+      </div>
+      <div id="importPreviewInfo" class="import-preview-info"></div>
+      <div class="import-actions">
+        <button id="importMergeBtn" type="button" class="data-btn" data-i18n="importMergeBtn">Объединить</button>
+        <button id="importReplaceBtn" type="button" class="data-btn" data-i18n="importReplaceBtn">Заменить</button>
+        <button id="importCancelBtn" type="button" class="data-btn" data-i18n="importCancelBtn">Отмена</button>
       </div>
     </div>
   </div>
