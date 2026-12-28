@@ -204,7 +204,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.12.1")
+        .user_agent("CS2ProfileChecker/1.12.2")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
@@ -400,14 +400,6 @@ const OVERLAY_PLUS_RECT_EXPR: &str = r#"(() => {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()"#;
 
-const OVERLAY_LAST_TAB_RECT_EXPR: &str = r#"(() => {
-    const tabs = document.querySelectorAll('[data-rfd-draggable-id]');
-    if (!tabs.length) return null;
-    const r = tabs[tabs.length - 1].getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()"#;
-
 /// Tab strip items in the Steam overlay browser are React-DnD draggable divs.
 /// The active tab's inner card has a lighter background than inactive tabs;
 /// capture its id/index before adding a new tab so it can be re-activated.
@@ -495,18 +487,6 @@ async fn target_viewport(ws_url: &str) -> Option<(f64, f64)> {
     Some((w, h))
 }
 
-async fn wait_tab_viewport(ws_url: &str, tries: usize) -> bool {
-    for _ in 0..tries {
-        if let Some((w, h)) = target_viewport(ws_url).await {
-            if w >= 300.0 && h >= 200.0 {
-                return true;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    false
-}
-
 fn is_new_page_target(t: &Value, before_ids: &HashSet<String>) -> bool {
     let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let u = target_url(t);
@@ -519,7 +499,7 @@ fn is_new_page_target(t: &Value, before_ids: &HashSet<String>) -> bool {
 
 async fn wait_new_page_target(before_ids: &HashSet<String>, tries: usize) -> Option<Value> {
     for _ in 0..tries {
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
         let after = fetch_cef_targets().await?;
         let candidate = after
             .iter()
@@ -536,10 +516,10 @@ async fn wait_new_page_target(before_ids: &HashSet<String>, tries: usize) -> Opt
 }
 
 /// Click the "+" button in the Steam overlay browser tab bar (chrome target
-/// `about:blank?createflags=4370...`), wait for the new tab target and navigate
-/// it to `url`. A real (trusted) CDP mouse click is used so Steam activates and
-/// sizes the new tab properly; newly created tabs otherwise can stay at the
-/// hidden 64x24 viewport and render blank until the overlay window is resized.
+/// `about:blank?createflags=4370...`), immediately return to the previously
+/// active tab, then navigate the freshly created background tab to `url`.
+/// Restoring the previous tab before navigation keeps the profile page active
+/// the whole time; the tracker tab is loaded invisibly in the background.
 async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), String> {
     let before_ids: HashSet<String> = targets
         .iter()
@@ -578,7 +558,7 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
         // Prefer a trusted input click on "+" (the same path as a real click).
         let trusted_clicked = click_expr(&chrome_ws, OVERLAY_PLUS_RECT_EXPR).await.is_ok();
         let mut new_target = if trusted_clicked {
-            wait_new_page_target(&before_ids, 12).await
+            wait_new_page_target(&before_ids, 60).await
         } else {
             None
         };
@@ -606,7 +586,7 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
                 Err(_) => false,
             };
             if clicked {
-                new_target = wait_new_page_target(&before_ids, 12).await;
+                new_target = wait_new_page_target(&before_ids, 60).await;
             }
         }
 
@@ -617,39 +597,10 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
             continue;
         };
 
-        // Make sure the new tab is active and sized before navigating. If the
-        // viewport is still the tiny hidden one, click its tab in the overlay
-        // tab strip with a trusted mouse event to make Steam resize it.
-        if !wait_tab_viewport(&ws_new, 3).await {
-            let _ = click_expr(&chrome_ws, OVERLAY_LAST_TAB_RECT_EXPR).await;
-            let _ = wait_tab_viewport(&ws_new, 6).await;
-        }
-
-        let commands = vec![json!({"method": "Page.navigate", "params": { "url": url }})];
-        let Ok(responses) = cdp_commands(&ws_new, commands).await else {
-            continue;
-        };
-        if responses.first().and_then(|r| r.get("error")).is_some() {
-            continue;
-        }
-
-        // Verify the viewport after navigation; nudge the tab once more if it
-        // is still tiny.
-        if !wait_tab_viewport(&ws_new, 4).await {
-            let _ = click_expr(&chrome_ws, OVERLAY_LAST_TAB_RECT_EXPR).await;
-            let _ = wait_tab_viewport(&ws_new, 5).await;
-            if let Some((w, h)) = target_viewport(&ws_new).await {
-                if w < 300.0 || h < 200.0 {
-                    app_log(format!(
-                        "open_tracker: new overlay tab viewport is still small ({w}x{h}) for {url}"
-                    ));
-                }
-            }
-        }
-
-        // The "+" button switches Steam to the newly created tab. Click the
-        // previously active tab in the overlay tab strip to return focus to it
-        // while keeping the new tracker tab open in the background.
+        // The "+" button immediately switches Steam to the new tab. Put the
+        // previously active tab (normally the Steam profile) back in front
+        // BEFORE navigating/loading the tracker page, so the user never sees
+        // the site tab active while it is loading.
         if let Some(previous) = previous_tab {
             let previous_id = previous
                 .get("id")
@@ -678,6 +629,24 @@ async fn open_in_new_overlay_tab(url: &str, targets: &[Value]) -> Result<(), Str
                 Err(err) => app_log(format!(
                     "open_tracker: failed to restore previous overlay tab: {err}"
                 )),
+            }
+        }
+
+        // Load the tracker in the now-hidden background tab. Page.navigate
+        // works on background targets; Steam resizes/reveals the page when the
+        // user clicks its tab later.
+        let commands = vec![json!({"method": "Page.navigate", "params": { "url": url }})];
+        let Ok(responses) = cdp_commands(&ws_new, commands).await else {
+            continue;
+        };
+        if responses.first().and_then(|r| r.get("error")).is_some() {
+            continue;
+        }
+        if let Some((w, h)) = target_viewport(&ws_new).await {
+            if w < 300.0 || h < 200.0 {
+                app_log(format!(
+                    "open_tracker: background tab viewport is small ({w}x{h}) for {url}"
+                ));
             }
         }
         return Ok(());

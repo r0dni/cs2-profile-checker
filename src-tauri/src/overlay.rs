@@ -137,6 +137,21 @@ fn note_payload(
 const NOTES_PANEL_SCRIPT: &str = r#"(() => {
   const P = __PAYLOAD__;
   const ROOT_ID = 'cs2-profile-checker-notes';
+  if (!window.__cs2pcWheelFix) {
+    window.__cs2pcWheelFix = true;
+    try {
+      const wheelStyle = document.createElement('style');
+      wheelStyle.id = 'cs2pc-wheel-fix';
+      wheelStyle.textContent = 'html, body { overflow-x: hidden !important; overscroll-behavior-x: none !important; }';
+      (document.head || document.documentElement).appendChild(wheelStyle);
+      document.addEventListener('wheel', (e) => {
+        if (!e.shiftKey && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          e.preventDefault();
+          window.scrollBy(0, e.deltaX);
+        }
+      }, { passive: false, capture: true });
+    } catch (e) {}
+  }
   function build() {
     if (!document.body) { setTimeout(build, 250); return; }
     let host = document.getElementById(ROOT_ID);
