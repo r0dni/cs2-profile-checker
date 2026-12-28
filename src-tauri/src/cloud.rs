@@ -16,7 +16,17 @@ const DEFAULT_API_BASE: &str = "https://cloud-api.yandex.net/v1/disk";
 const CLOUD_FOLDER: &str = "disk:/CS2 Profile Checker";
 const CLOUD_NOTES_PATH: &str = "disk:/CS2 Profile Checker/notes.json";
 const CLOUD_TAGS_PATH: &str = "disk:/CS2 Profile Checker/tags.json";
+const APP_NOTES_PATH: &str = "app:/notes.json";
+const APP_TAGS_PATH: &str = "app:/tags.json";
 const MAX_CLOUD_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloudLayout {
+    /// Dedicated Yandex app folder (`app:/`, scope `cloud_api:disk.app_folder`).
+    AppFolder,
+    /// Explicit folder on the whole Disk (`disk:/CS2 Profile Checker`).
+    DiskFolder,
+}
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct CloudConfig {
@@ -94,7 +104,7 @@ impl CloudSync {
         let config = load_config(&path);
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
-            .user_agent("CS2ProfileChecker/1.11")
+            .user_agent("CS2ProfileChecker/1.11.1")
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
@@ -127,7 +137,7 @@ impl CloudSync {
             "lastStatus": cfg.last_status,
             "lastError": cfg.last_error,
             "lastMessage": cfg.last_message,
-            "folder": "CS2 Profile Checker"
+            "folder": "Папка приложения на Яндекс.Диске"
         })
     }
 
@@ -159,26 +169,82 @@ impl CloudSync {
         Ok(self.public_config())
     }
 
-    /// Validate the token with a lightweight disk-info request.
-    pub async fn check_token(&self, token: &str) -> Value {
-        let token = normalize_token(token);
-        if token.is_empty() {
-            return json!({ "ok": false, "code": "no_token", "message": "" });
+    /// Validate the token and choose the available storage mode:
+    /// preferred is the isolated Yandex app folder (`app:/`), fallback is an
+    /// explicit folder on the whole Disk (`disk:/CS2 Profile Checker`).
+    async fn probe_layout(&self, token: &str) -> Result<(CloudLayout, String), CloudError> {
+        let url = format!("{}/resources", self.api_base);
+        let resp = self
+            .client
+            .get(&url)
+            .query(&[("path", "app:/")])
+            .header("Authorization", format!("OAuth {token}"))
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| CloudError::new("network", network_detail(&e)))?;
+        let status = resp.status();
+        if status.is_success() {
+            let meta: Value = resp.json().await.unwrap_or(Value::Null);
+            let name = meta
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let message = if name.is_empty() {
+                "Яндекс.Диск: папка приложения".to_string()
+            } else {
+                format!("Яндекс.Диск: папка приложения «{name}»")
+            };
+            return Ok((CloudLayout::AppFolder, message));
         }
-        match self.api_get_disk(&token).await {
-            Ok(info) => {
+        if status.as_u16() == 401 {
+            return Err(status_error(status, ""));
+        }
+        let app_detail = resp.text().await.unwrap_or_default();
+
+        let root_resp = self
+            .client
+            .get(&url)
+            .query(&[("path", "disk:/")])
+            .header("Authorization", format!("OAuth {token}"))
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| CloudError::new("network", network_detail(&e)))?;
+        let root_status = root_resp.status();
+        if root_status.is_success() {
+            let mut message = "Яндекс.Диск".to_string();
+            if let Ok(info) = self.api_get_disk(token).await {
                 let login = info
                     .get("user")
                     .and_then(|u| u.get("login"))
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                let message = if login.is_empty() {
-                    "Яндекс.Диск".to_string()
-                } else {
-                    format!("Яндекс.Диск: {login}")
-                };
-                json!({ "ok": true, "code": "ok", "message": message })
+                if !login.is_empty() {
+                    message = format!("Яндекс.Диск: {login}");
+                }
             }
+            return Ok((CloudLayout::DiskFolder, message));
+        }
+        if root_status.as_u16() == 401 {
+            return Err(status_error(root_status, ""));
+        }
+        let detail = root_resp
+            .text()
+            .await
+            .unwrap_or_else(|_| app_detail);
+        Err(status_error(root_status, &detail))
+    }
+
+    /// Validate the token with a lightweight probe request.
+    pub async fn check_token(&self, token: &str) -> Value {
+        let token = normalize_token(token);
+        if token.is_empty() {
+            return json!({ "ok": false, "code": "no_token", "message": "" });
+        }
+        match self.probe_layout(&token).await {
+            Ok((_, message)) => json!({ "ok": true, "code": "ok", "message": message }),
             Err(err) => json!({ "ok": false, "code": err.code, "message": err.detail }),
         }
     }
@@ -242,10 +308,16 @@ impl CloudSync {
         notes: &NotesStore,
         tags: &TagsStore,
     ) -> Result<(usize, usize, bool, bool), CloudError> {
-        self.api_get_disk(token).await?;
-        self.ensure_folder(token).await?;
+        let (layout, _) = self.probe_layout(token).await?;
+        if layout == CloudLayout::DiskFolder {
+            self.ensure_folder(token).await?;
+        }
+        let (notes_path, tags_path) = match layout {
+            CloudLayout::AppFolder => (APP_NOTES_PATH, APP_TAGS_PATH),
+            CloudLayout::DiskFolder => (CLOUD_NOTES_PATH, CLOUD_TAGS_PATH),
+        };
 
-        let remote_notes_val = self.download_remote_json(token, CLOUD_NOTES_PATH).await?;
+        let remote_notes_val = self.download_remote_json(token, notes_path).await?;
         let remote_notes: Option<Map<String, Value>> = match remote_notes_val {
             Some(Value::Object(map)) => Some(map),
             Some(_) => {
@@ -257,7 +329,7 @@ impl CloudSync {
             None => None,
         };
 
-        let remote_tags_val = self.download_remote_json(token, CLOUD_TAGS_PATH).await?;
+        let remote_tags_val = self.download_remote_json(token, tags_path).await?;
         let remote_tags: Option<Vec<Value>> = match remote_tags_val {
             Some(Value::Array(items)) => Some(items),
             Some(_) => {
@@ -320,11 +392,11 @@ impl CloudSync {
         let upload_tags = remote_tags_cmp.as_ref() != Some(&applied_tags_val);
 
         if upload_notes {
-            self.upload_remote_json(token, CLOUD_NOTES_PATH, &merged_notes_val)
+            self.upload_remote_json(token, notes_path, &merged_notes_val)
                 .await?;
         }
         if upload_tags {
-            self.upload_remote_json(token, CLOUD_TAGS_PATH, &applied_tags_val)
+            self.upload_remote_json(token, tags_path, &applied_tags_val)
                 .await?;
         }
 
@@ -584,7 +656,7 @@ fn status_error(status: reqwest::StatusCode, body: &str) -> CloudError {
     let detail = body.trim().chars().take(200).collect::<String>();
     match status.as_u16() {
         401 => CloudError::new("invalid_token", detail),
-        403 => CloudError::new("forbidden", detail),
+        403 => CloudError::new("forbidden", ""),
         404 => CloudError::new("not_found", detail),
         code => CloudError::new(format!("http_{code}"), detail),
     }
@@ -872,6 +944,20 @@ mod tests {
         StatusCode::CREATED
     }
 
+    async fn mock_resource(
+        headers: HeaderMap,
+        Query(_q): Query<HashMap<String, String>>,
+    ) -> Result<Json<Value>, StatusCode> {
+        if !mock_authorized(&headers) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Json(json!({
+            "name": "Test App",
+            "type": "dir",
+            "path": "disk:/Приложения/Test App"
+        })))
+    }
+
     async fn mock_download(
         State(state): State<SharedDisk>,
         headers: HeaderMap,
@@ -936,7 +1022,7 @@ mod tests {
         }));
         let app = Router::new()
             .route("/", get(mock_info))
-            .route("/resources", put(mock_create_folder))
+            .route("/resources", get(mock_resource).put(mock_create_folder))
             .route("/resources/download", get(mock_download))
             .route("/resources/upload", get(mock_upload))
             .route("/files/{name}", get(mock_file))
@@ -974,7 +1060,10 @@ mod tests {
 
         let check = cloud.check_token("test-token").await;
         assert_eq!(check["ok"], json!(true));
-        assert_eq!(check["message"], json!("Яндекс.Диск: tester"));
+        assert_eq!(
+            check["message"],
+            json!("Яндекс.Диск: папка приложения «Test App»")
+        );
         let bad = cloud.check_token("wrong-token").await;
         assert_eq!(bad["code"], json!("invalid_token"));
 

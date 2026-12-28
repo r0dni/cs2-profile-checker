@@ -197,7 +197,7 @@ const i18n = {
     cloudTitle: "Облачная синхронизация (Яндекс.Диск)",
     yandexSyncEnable: "Автосинхронизация с Яндекс.Диском",
     yandexTokenLabel: "OAuth-токен Яндекс.Диска",
-    yandexSyncHelp: "Заметки, история просмотров и теги сохраняются в папке «CS2 Profile Checker». API-ключи и токен в облако не отправляются.",
+    yandexSyncHelp: "Заметки, история просмотров и теги сохраняются в папке приложения на Яндекс.Диске (раздел «Приложения»). API-ключи и токен в облако не отправляются.",
     syncNowBtn: "Синхронизировать",
     yandexTokenLinkBtn: "Как получить токен",
     cloudCheckingToken: "Проверяю токен...",
@@ -214,7 +214,7 @@ const i18n = {
     cloudCounts: "Заметок: {notes}, тегов: {tags}",
     cloudErrorNoToken: "Токен не указан",
     cloudErrorInvalidToken: "Токен не принят Яндексом",
-    cloudErrorForbidden: "Недостаточно прав токена (нужны cloud_api:disk.read, write, info)",
+    cloudErrorForbidden: "Недостаточно прав токена: нужен доступ к папке приложения (cloud_api:disk.app_folder) или чтение/запись/информация о Диске",
     cloudErrorNetwork: "Нет связи с Яндекс.Диском",
     cloudErrorInvalidRemote: "Файл в облаке повреждён — синхронизация остановлена, данные не перезаписаны",
     cloudErrorGeneric: "Не удалось синхронизировать",
@@ -294,7 +294,7 @@ const i18n = {
     cloudTitle: "Cloud Sync (Yandex.Disk)",
     yandexSyncEnable: "Auto-sync with Yandex.Disk",
     yandexTokenLabel: "Yandex.Disk OAuth token",
-    yandexSyncHelp: "Notes, view history and tags are stored in the “CS2 Profile Checker” folder. API keys and the token are never uploaded.",
+    yandexSyncHelp: "Notes, view history and tags are stored in the app folder on Yandex.Disk (under “Apps”). API keys and the token are never uploaded.",
     syncNowBtn: "Sync now",
     yandexTokenLinkBtn: "How to get a token",
     cloudCheckingToken: "Checking token...",
@@ -311,7 +311,7 @@ const i18n = {
     cloudCounts: "Notes: {notes}, tags: {tags}",
     cloudErrorNoToken: "Token is not set",
     cloudErrorInvalidToken: "Token was rejected by Yandex",
-    cloudErrorForbidden: "Token lacks permissions (cloud_api:disk.read, write, info)",
+    cloudErrorForbidden: "Token lacks permissions: app-folder access (cloud_api:disk.app_folder) or full Disk read/write/info is required",
     cloudErrorNetwork: "Cannot reach Yandex.Disk",
     cloudErrorInvalidRemote: "Cloud file is damaged — sync stopped, data not overwritten",
     cloudErrorGeneric: "Sync failed",
@@ -2263,7 +2263,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.11.0</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.11.1</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

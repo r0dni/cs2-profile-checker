@@ -86,7 +86,7 @@ pub async fn check_api_key(kind: String, key: String) -> Result<Value, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("CS2ProfileChecker/1.11")
+        .user_agent("CS2ProfileChecker/1.11.1")
         .build()
         .map_err(|e| e.to_string())?;
     match kind.as_str() {
