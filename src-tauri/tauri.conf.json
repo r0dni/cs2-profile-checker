@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "CS2 Profile Checker",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "identifier": "com.r0dni.cs2profilechecker",
   "build": {
     "frontendDist": "../ui"
@@ -30,9 +30,21 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4MTUzMEIzNjYyRDc3MjcKUldRbmR5MW1zekFWS0xBYjZlMUQ4Y3QvOXlFOTJvbjhvcUtqa0FWMWRURGhoU2g1S2xzSzFtUUYK",
+      "endpoints": [
+        "https://github.com/r0dni/cs2-profile-checker/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

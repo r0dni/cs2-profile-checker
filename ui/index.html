@@ -169,6 +169,22 @@
         </div>
 
         <div class="setting-item">
+          <label data-i18n="updatesTitle">Обновления приложения</label>
+          <div class="api-key-group">
+            <label class="cloud-sync-toggle">
+              <input type="checkbox" id="autoUpdateCheckbox" checked>
+              <span data-i18n="autoUpdateLabel">Автоматически проверять и устанавливать обновления</span>
+            </label>
+            <div class="api-key-row">
+              <button type="button" id="checkUpdateBtn" class="api-key-check-btn" data-i18n="checkUpdateBtn">Проверить обновления</button>
+              <button type="button" id="installUpdateBtn" class="api-key-check-btn hidden" data-i18n="installUpdateBtn">Установить обновление</button>
+            </div>
+            <div id="updateStatus" class="api-key-status"></div>
+            <div id="updateDetails" class="api-key-help"></div>
+          </div>
+        </div>
+
+        <div class="setting-item">
           <label data-i18n="hotkeysTitle">Горячие клавиши</label>
           <div class="hotkeys-list">
             <div class="hotkey-row">

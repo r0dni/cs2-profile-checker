@@ -142,6 +142,19 @@ const i18n = {
     autostartLabel: "Запускать при входе в Windows (свёрнуто в трей)",
     autostartError: "Не удалось изменить автозапуск",
     autoPasteLabel: "Авто-вставка из буфера при открытии",
+    updatesTitle: "Обновления приложения",
+    autoUpdateLabel: "Автоматически проверять и устанавливать обновления",
+    checkUpdateBtn: "Проверить обновления",
+    installUpdateBtn: "Установить обновление",
+    updateCurrentVersion: "Текущая версия",
+    updateNewVersion: "Доступно обновление",
+    updateChecking: "Проверяю обновления...",
+    updateUpToDate: "Установлена последняя версия",
+    updateDownloading: "Скачивание обновления",
+    updateInstalling: "Установка обновления и перезапуск...",
+    updateError: "Не удалось проверить обновления",
+    updateInstallError: "Не удалось установить обновление",
+    updateNotesLabel: "Что нового",
     autoOpenTitle: "Авто-открытие трекеров при вводе ID",
     overlayUnavailable: "Steam Overlay недоступен — трекеры не открыты. Запустите CS2/Steam и откройте оверлей.",
     trackerOpenPartial: "Не удалось открыть часть вкладок в Steam Overlay.",
@@ -249,6 +262,19 @@ const i18n = {
     autostartLabel: "Launch at Windows startup (minimized to tray)",
     autostartError: "Failed to change autostart",
     autoPasteLabel: "Auto-paste from clipboard on open",
+    updatesTitle: "App updates",
+    autoUpdateLabel: "Automatically check for and install updates",
+    checkUpdateBtn: "Check for updates",
+    installUpdateBtn: "Install update",
+    updateCurrentVersion: "Current version",
+    updateNewVersion: "Update available",
+    updateChecking: "Checking for updates...",
+    updateUpToDate: "You are on the latest version",
+    updateDownloading: "Downloading update",
+    updateInstalling: "Installing update and restarting...",
+    updateError: "Failed to check for updates",
+    updateInstallError: "Failed to install update",
+    updateNotesLabel: "What's new",
     autoOpenTitle: "Auto-open trackers on ID input",
     overlayUnavailable: "Steam Overlay is unavailable — trackers were not opened. Start CS2/Steam and open the overlay.",
     trackerOpenPartial: "Some tracker tabs could not be opened in Steam Overlay.",
@@ -555,6 +581,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const autostartCheckbox = document.getElementById('autostartCheckbox');
   const autostartStatus = document.getElementById('autostartStatus');
   const autoPasteCheckbox = document.getElementById('autoPasteCheckbox');
+  const autoUpdateCheckbox = document.getElementById('autoUpdateCheckbox');
+  const checkUpdateBtn = document.getElementById('checkUpdateBtn');
+  const installUpdateBtn = document.getElementById('installUpdateBtn');
+  const updateStatus = document.getElementById('updateStatus');
+  const updateDetails = document.getElementById('updateDetails');
   
   const autoOpenCstracker = document.getElementById('autoOpenCstracker');
   const autoOpenCs2tracker = document.getElementById('autoOpenCs2tracker');
@@ -588,6 +619,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let currentLang = 'ru';
   let autoPasteEnabled = true;
+  let autoUpdateEnabled = true;
+  let updateBusy = false;
+  let pendingUpdate = null;
+  let lastUpdateInfo = null;
+  let updateCheckTimer = null;
   let autoOpenSettings = { cstracker: false, cs2tracker: false, faceit: false, csstats: false };
   let customTags = [...DEFAULT_TAGS];
   let debounceTimer = null;
@@ -657,9 +693,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags'], async (res) => {
+  storage.get(['language', 'auto_paste', 'auto_open_trackers', 'custom_tags', 'auto_update'], async (res) => {
     if (res.language) currentLang = res.language;
     if (res.auto_paste !== undefined) autoPasteEnabled = res.auto_paste;
+    if (res.auto_update !== undefined) autoUpdateEnabled = res.auto_update;
     if (res.auto_open_trackers) autoOpenSettings = { ...autoOpenSettings, ...res.auto_open_trackers };
     // In the desktop app `tags.json` (Rust) is the source of truth so cloud
     // sync changes are not overwritten by a stale localStorage copy.
@@ -682,6 +719,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     langSelect.value = currentLang;
     autoPasteCheckbox.checked = autoPasteEnabled;
+    if (autoUpdateCheckbox) autoUpdateCheckbox.checked = autoUpdateEnabled;
     autoOpenCstracker.checked = autoOpenSettings.cstracker;
     autoOpenCs2tracker.checked = autoOpenSettings.cs2tracker;
     autoOpenFaceit.checked = autoOpenSettings.faceit;
@@ -703,6 +741,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderCustomTagsSettings();
     await syncCustomTagsToBackend();
     await initAutostartControl();
+    await initUpdateControls();
     await refreshCloudConfig();
 
     if (autoPasteEnabled) {
@@ -734,6 +773,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (dict.tagNamePlaceholder) newTagName.placeholder = dict.tagNamePlaceholder;
     if (dict.searchPlaceholder) modalSearchInput.placeholder = dict.searchPlaceholder;
     if (dict.recentBtnTitle && recentHeaderBtn) recentHeaderBtn.title = dict.recentBtnTitle;
+    if (lastUpdateInfo) renderUpdateDetails(lastUpdateInfo);
   }
 
   langSelect.addEventListener('change', () => {
@@ -803,6 +843,155 @@ document.addEventListener('DOMContentLoaded', async () => {
         autostartCheckbox.disabled = false;
       }
     });
+  }
+
+  // App updates (Tauri updater, GitHub Releases latest.json)
+  function showUpdateStatus(text, isError) {
+    if (!updateStatus) return;
+    updateStatus.textContent = text || '';
+    updateStatus.style.color = isError ? '#ff6b6b' : '';
+  }
+
+  function renderUpdateDetails(info) {
+    if (!updateDetails || !info) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    const parts = [];
+    if (info.currentVersion) {
+      parts.push(`${dict.updateCurrentVersion || 'Текущая версия'}: ${info.currentVersion}`);
+    }
+    if (info.available && info.version) {
+      parts.push(`${dict.updateNewVersion || 'Доступно обновление'}: ${info.version}`);
+    }
+    let line = parts.join(' · ');
+    if (info.available && info.notes) {
+      line += (line ? ' — ' : '') + `${dict.updateNotesLabel || 'Что нового'}: ${info.notes}`;
+    }
+    updateDetails.textContent = line;
+    lastUpdateInfo = info;
+  }
+
+  function setUpdateButtonsState() {
+    if (checkUpdateBtn) checkUpdateBtn.disabled = updateBusy;
+    if (installUpdateBtn) {
+      const showInstall = !!pendingUpdate && !!pendingUpdate.available && !updateBusy;
+      installUpdateBtn.classList.toggle('hidden', !showInstall);
+      installUpdateBtn.disabled = updateBusy;
+    }
+  }
+
+  async function installPendingUpdate() {
+    if (updateBusy || !pendingUpdate || !pendingUpdate.available) return;
+    if (!window.CS2 || !window.CS2.isTauri || !window.CS2.installUpdate) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    updateBusy = true;
+    setUpdateButtonsState();
+    showUpdateStatus(dict.updateInstalling, false);
+    try {
+      await window.CS2.installUpdate();
+      // On Windows the updater exits the process and the installer restarts the app.
+      showUpdateStatus(dict.updateInstalling, false);
+    } catch (err) {
+      updateBusy = false;
+      const message = err && err.message ? err.message : String(err || '');
+      showUpdateStatus(`${dict.updateInstallError}${message ? ': ' + message : ''}`, true);
+      setUpdateButtonsState();
+    }
+  }
+
+  async function runUpdateCheck(auto) {
+    if (updateBusy) return;
+    if (!window.CS2 || !window.CS2.isTauri || !window.CS2.checkUpdate) return;
+    const dict = i18n[currentLang] || i18n.ru;
+    if (!auto) {
+      pendingUpdate = null;
+      setUpdateButtonsState();
+      showUpdateStatus(dict.updateChecking, false);
+    }
+    try {
+      const res = await window.CS2.checkUpdate();
+      if (!res) {
+        if (!auto) showUpdateStatus(dict.updateError, true);
+        return;
+      }
+      renderUpdateDetails(res);
+      if (res.error) {
+        pendingUpdate = null;
+        setUpdateButtonsState();
+        if (!auto) showUpdateStatus(`${dict.updateError}: ${res.error}`, true);
+        return;
+      }
+      if (res.available) {
+        pendingUpdate = res;
+        setUpdateButtonsState();
+        if (auto && autoUpdateEnabled) {
+          await installPendingUpdate();
+        } else {
+          showUpdateStatus(`${dict.updateNewVersion || 'Доступно обновление'}: ${res.version}`, false);
+        }
+      } else {
+        pendingUpdate = null;
+        setUpdateButtonsState();
+        if (!auto) showUpdateStatus(dict.updateUpToDate, false);
+        else showUpdateStatus('', false);
+      }
+    } catch (err) {
+      console.error('Update check failed:', err);
+      if (!auto) showUpdateStatus(dict.updateError, true);
+    }
+  }
+
+  async function initUpdateControls() {
+    if (!window.CS2 || !window.CS2.isTauri) {
+      if (autoUpdateCheckbox) autoUpdateCheckbox.disabled = true;
+      if (checkUpdateBtn) checkUpdateBtn.disabled = true;
+      return;
+    }
+    if (window.CS2.getAppVersion) {
+      try {
+        const version = await window.CS2.getAppVersion();
+        if (version && updateDetails) {
+          const dict = i18n[currentLang] || i18n.ru;
+          updateDetails.textContent = `${dict.updateCurrentVersion}: ${version}`;
+        }
+      } catch (err) {}
+    }
+    if (window.CS2.onUpdateProgress) {
+      window.CS2.onUpdateProgress((progress) => {
+        if (!progress) return;
+        const dict = i18n[currentLang] || i18n.ru;
+        if (progress.stage === 'downloading') {
+          if (progress.total) {
+            const percent = Math.max(0, Math.min(100, Math.round((progress.downloaded / progress.total) * 100)));
+            showUpdateStatus(`${dict.updateDownloading}: ${percent}%`, false);
+          } else {
+            showUpdateStatus(dict.updateDownloading, false);
+          }
+        } else if (progress.stage === 'installing') {
+          showUpdateStatus(dict.updateInstalling, false);
+        }
+      });
+    }
+    if (checkUpdateBtn) {
+      checkUpdateBtn.addEventListener('click', () => runUpdateCheck(false));
+    }
+    if (installUpdateBtn) {
+      installUpdateBtn.addEventListener('click', () => installPendingUpdate());
+    }
+    if (autoUpdateCheckbox) {
+      autoUpdateCheckbox.addEventListener('change', () => {
+        autoUpdateEnabled = autoUpdateCheckbox.checked;
+        storage.set({ auto_update: autoUpdateEnabled });
+      });
+    }
+    setUpdateButtonsState();
+    // Auto-check shortly after startup, then every 6 hours.
+    if (updateCheckTimer) clearInterval(updateCheckTimer);
+    setTimeout(() => {
+      if (autoUpdateEnabled) runUpdateCheck(true);
+    }, 4000);
+    updateCheckTimer = setInterval(() => {
+      if (autoUpdateEnabled) runUpdateCheck(true);
+    }, 6 * 60 * 60 * 1000);
   }
 
   function saveAutoOpenSettings() {
@@ -1823,6 +2012,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     delete exportData.language;
     delete exportData.auto_paste;
     delete exportData.auto_open_trackers;
+    delete exportData.auto_update;
     delete exportData.faceitApiKey;
     delete exportData.steamApiKey;
 
@@ -1835,7 +2025,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const importedData = JSON.parse(text);
       if (typeof importedData === 'object' && importedData !== null) {
-        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
+        const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
         const notesToImport = {};
         Object.entries(importedData).forEach(([key, value]) => {
           if (!excludeKeys.includes(key)) notesToImport[key] = value;
@@ -1884,7 +2074,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.error('notesGetAll failed:', e);
     }
 
-    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
+    const excludeKeys = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey', 'yandexToken', 'yandexSyncEnabled'];
     const query = filterQuery.trim().toLowerCase();
     const entries = Object.keys(items)
       .filter(k => !excludeKeys.includes(k))
@@ -2382,7 +2572,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
     modal.innerHTML = '<div style="background:#1e1f29;border:1px solid #ff9900;border-radius:8px;padding:20px;max-width:380px;width:100%;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.5);font-family:sans-serif;position:relative;">' +
       '<button id="closeAboutModalX" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#aaa;font-size:18px;cursor:pointer;">✖</button>' +
-      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.13.1</span></h2>' +
+      '<h2 style="margin:0 0 10px 0;color:#ff9900;font-size:18px;display:flex;align-items:center;gap:8px;">🎯 CS2 Profile Checker <span style="font-size:12px;color:#888;">v1.14.0</span></h2>' +
       '<p style="font-size:13px;color:#ccc;margin:5px 0 15px 0;">Developer: <b>Rodni</b> (<a href="https://t.me/r0dni" class="ext-link" style="color:#ff9900;text-decoration:none;">@r0dni</a>)</p>' +
       '<hr style="border:none;border-top:1px solid #333;margin:12px 0;">' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +

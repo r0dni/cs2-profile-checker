@@ -7,6 +7,7 @@ mod overlay;
 mod player_info;
 mod recent;
 mod tags;
+mod updater;
 mod util;
 
 use std::sync::Arc;
@@ -167,6 +168,8 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::UpdateState::default())
         .manage(AppState {
             gsi: gsi_state,
             player_info,
@@ -236,11 +239,20 @@ pub fn run() {
             }
 
             let skip_autostart = std::env::args().any(|arg| arg == "--no-autostart");
-            if !skip_autostart && !cfg!(debug_assertions) && !autostart_initialized() {
+            if !skip_autostart && !cfg!(debug_assertions) {
                 use tauri_plugin_autostart::ManagerExt;
-                match app.autolaunch().enable() {
-                    Ok(()) => mark_autostart_initialized(),
-                    Err(err) => util::app_log(format!("autostart enable failed: {err}")),
+                let launcher = app.autolaunch();
+                if !autostart_initialized() {
+                    match launcher.enable() {
+                        Ok(()) => mark_autostart_initialized(),
+                        Err(err) => util::app_log(format!("autostart enable failed: {err}")),
+                    }
+                } else if launcher.is_enabled().unwrap_or(false) {
+                    // After an update/install the exe may live in a new folder;
+                    // keep the existing HKCU Run entry pointing at this build.
+                    if let Err(err) = launcher.enable() {
+                        util::app_log(format!("autostart refresh failed: {err}"));
+                    }
                 }
             }
 
@@ -293,6 +305,9 @@ pub fn run() {
             commands::save_text_file,
             commands::load_text_file,
             commands::save_gsi_config,
+            updater::get_app_version,
+            updater::update_check,
+            updater::update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

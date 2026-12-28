@@ -52,7 +52,7 @@
     return '';
   }
 
-  const SETTINGS_KEYS = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'faceitApiKey', 'steamApiKey'];
+  const SETTINGS_KEYS = ['custom_tags', 'language', 'auto_paste', 'auto_open_trackers', 'auto_update', 'faceitApiKey', 'steamApiKey'];
 
   function legacyLocalNotes() {
     const result = {};
@@ -175,6 +175,35 @@
     async setAutostart(enabled) {
       if (isTauri) return !!(await invoke('set_autostart', { enabled: !!enabled }));
       return null;
+    },
+
+    async getAppVersion() {
+      if (isTauri) {
+        try {
+          return await invoke('get_app_version');
+        } catch (err) {
+          console.error('get_app_version failed:', err);
+          return '';
+        }
+      }
+      return '';
+    },
+
+    async checkUpdate() {
+      if (isTauri) return await invoke('update_check');
+      return { available: false, currentVersion: '', error: 'Обновления доступны только в десктоп-приложении' };
+    },
+
+    async installUpdate() {
+      if (isTauri) return await invoke('update_install');
+      return null;
+    },
+
+    onUpdateProgress(handler) {
+      if (isTauri && TAURI.event && typeof TAURI.event.listen === 'function') {
+        return TAURI.event.listen('update-progress', event => handler(event.payload));
+      }
+      return Promise.resolve(() => {});
     },
 
     async getCustomTags() {

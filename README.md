@@ -3,7 +3,7 @@
 
 Десктоп-помощник для Counter-Strike 2: компактное окно поверх игры, локальный GSI-сервер, панель заметок в оверлее Steam, быстрые теги, история просмотров, недавние игроки, FACEIT/Steam-бейджи и синхронизация заметок с Яндекс.Диском.
 
-Актуальная версия: **1.12.2**. Основное приложение — **Tauri 2 + Rust + WebView2**. В репозитории также остаётся legacy Chrome-расширение и Node-сервер (`popup.*`, `manifest.json`, `gsi/server.js`) — для старых пользователей и тестов.
+Актуальная версия: **1.14.0**. Основное приложение — **Tauri 2 + Rust + WebView2**. В репозитории также остаётся legacy Chrome-расширение и Node-сервер (`popup.*`, `manifest.json`, `gsi/server.js`) — для старых пользователей и тестов.
 
 ## Возможности
 
@@ -17,6 +17,7 @@
 - **Яндекс.Диск**: синхронизация заметок, истории просмотров, никнеймов и тегов в папку приложения на Диске (`Приложения/CS2 Profile Checker`) или в `disk:/CS2 Profile Checker`. API-ключи и OAuth-токен в облако не загружаются. Есть трёхсторонний merge, защита от затирки данных и автосинхронизация после изменений и раз в 5 минут.
 - **Трекеры**: Steam, CSTracker, CS2Tracker, Faceit Finder, CSStats. Если CEF Steam недоступен, используется откат на `steam://openurl/` и затем системный браузер.
 - **Удобство**: окно всегда поверх игры, компактный размер (максимум 480×900, кнопка разворачивания отключена), закрытие прячет окно в трей, автозапуск в release-сборке.
+- **Автообновление**: приложение само проверяет обновления на GitHub Releases (при запуске и раз в 6 часов), скачивает и тихо устанавливает новую версию с перезапуском. Проверка и установка доступны вручную в настройках.
 - **Горячие клавиши**:
   - `Ctrl+Shift+F8` — показать/скрыть окно (работает и в игре; если комбинация занята, приложение пробует `Ctrl+Alt+F8`, затем `F9`);
   - `Ctrl+Enter` — сохранить заметку в панели профиля Steam;
@@ -51,7 +52,8 @@
 npm install
 npm run app:check      # cargo check Rust-бэкенда
 npm run app:build      # debug-сборка без установщика
-npm run app:release    # release-сборка + установщики MSI/NSIS
+npm run app:release    # release-сборка + подписанные установщики MSI/NSIS
+npm run app:latest-json # latest.json для автообновления из собранного NSIS
 npm run check:ui       # node --check для ui/app.js и ui/bridge.js
 npm test               # legacy-тесты GSI-сервера (tests/server_test.js)
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # тесты Rust-модулей
@@ -62,6 +64,19 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # тесты Rust-мод
 - Установщики: `src-tauri/target/release/bundle/` (MSI и NSIS `*-setup.exe`)
 
 Флаги запуска: `--hidden` — старт без показа окна (для автозапуска), `--no-autostart` — не регистрировать автозапуск (для тестового запуска).
+
+## Обновления
+
+Приложение проверяет обновления через GitHub Releases: `https://github.com/r0dni/cs2-profile-checker/releases/latest/download/latest.json`. Подпись обновления проверяется встроенным публичным ключом Tauri updater. При запуске (через несколько секунд) и раз в 6 часов, если включена галочка «Автоматически проверять и устанавливать обновления» (включена по умолчанию), новая версия скачивается и устанавливается в тихом режиме, затем приложение перезапускается. Вручную: **Настройки → Обновления приложения → «Проверить обновления»** (и «Установить обновление»).
+
+Как выпустить обновление:
+
+1. Приватный ключ подписи хранится вне репозитория: `%USERPROFILE%\.tauri\cs2-profile-checker.key` (создаётся `npx tauri signer generate -w %USERPROFILE%\.tauri\cs2-profile-checker.key --ci`; публичный ключ уже прописан в `src-tauri/tauri.conf.json`).
+2. Поднимите версию в `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `ui/app.js`.
+3. Соберите подписанный релиз: `npm run app:release` (при отсутствии переменной `TAURI_SIGNING_PRIVATE_KEY` скрипт сам подставит путь к ключу) и сгенерируйте манифест: `npm run app:latest-json`. Появятся `src-tauri/target/release/bundle/latest.json` и `src-tauri/target/release/bundle/nsis/CS2-Profile-Checker_<версия>_x64-setup.exe`.
+4. Опубликуйте GitHub Release с тегом `v<версия>` и приложите `CS2-Profile-Checker_<версия>_x64-setup.exe`, `latest.json` и MSI. Либо запушьте тег `v<версия>`: workflow `.github/workflows/release.yml` соберёт подписанный релиз и опубликует его сам — для этого добавьте секреты репозитория `TAURI_SIGNING_PRIVATE_KEY` (содержимое `.key`) и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (если у ключа есть пароль).
+
+Для отладки проверки обновлений можно указать другой endpoint через переменную окружения `CS2PC_UPDATE_ENDPOINT`.
 
 ## Где хранятся данные
 
@@ -83,7 +98,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # тесты Rust-мод
   - `overlay.rs` — мониторинг профилей в Steam overlay, панель заметок и фикс скролла;
   - `notes.rs`, `tags.rs`, `recent.rs` — локальные хранилища;
   - `cloud.rs` — синхронизация с Яндекс.Диском и merge;
-  - `cdp.rs`, `commands.rs`, `lib.rs`, `util.rs` — CDP-клиент, команды Tauri, окно/трей/хоткеи, утилиты.
+  - `cdp.rs`, `commands.rs`, `lib.rs`, `util.rs` — CDP-клиент, команды Tauri, окно/трей/хоткеи, утилиты;
+  - `updater.rs` — проверка обновлений, скачивание и автоматическая установка (Tauri updater).
+- `scripts/` — `app-release.js` (сборка с ключом подписи) и `make-latest-json.js` (манифест автообновления); `.github/workflows/release.yml` — CI-релиз.
 - `gsi/` — GSI-конфиг и legacy Node-сервер; `popup.*`, `manifest.json` — legacy Chrome-расширение.
 - `tests/` — тесты legacy GSI-сервера и mock-сервер.
 
@@ -94,7 +111,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # тесты Rust-мод
 
 A Counter-Strike 2 companion: a compact always-on-top window, local GSI server, notes panel inside the Steam overlay, quick tags, view history, recent players, FACEIT/Steam badges and Yandex.Disk sync.
 
-Current version: **1.12.2**. The main app is **Tauri 2 + Rust + WebView2**. The old Chrome extension and Node server remain in the repository as a legacy option (`popup.*`, `manifest.json`, `gsi/server.js`).
+Current version: **1.14.0**. The main app is **Tauri 2 + Rust + WebView2**. The old Chrome extension and Node server remain in the repository as a legacy option (`popup.*`, `manifest.json`, `gsi/server.js`).
 
 ## Highlights
 
@@ -108,6 +125,7 @@ Current version: **1.12.2**. The main app is **Tauri 2 + Rust + WebView2**. The 
 - **Yandex.Disk sync**: notes, view history, nickname history and tags are synchronized to the app folder on Yandex.Disk (`Apps/CS2 Profile Checker`) or to `disk:/CS2 Profile Checker`. API keys and the OAuth token are never uploaded. Includes three-way merge, wipe protection and auto-sync after changes and every 5 minutes.
 - **Trackers**: Steam, CSTracker, CS2Tracker, Faceit Finder, CSStats. Fallbacks: `steam://openurl/`, then the default browser.
 - **Convenience**: always-on-top window, compact limits (max 480×900, maximize disabled), close-to-tray, autostart in release builds.
+- **Auto-update**: the app checks GitHub Releases on startup and every 6 hours, downloads and silently installs new versions, then restarts. Manual check/install is available in Settings.
 - **Hotkeys**:
   - `Ctrl+Shift+F8` — show/hide the window (works in game; falls back to `Ctrl+Alt+F8`, then `F9` if occupied);
   - `Ctrl+Enter` — save the note in the Steam overlay panel;
@@ -141,7 +159,8 @@ Requires Rust (stable), Visual Studio Build Tools (C++) and Node.js for npm scri
 npm install
 npm run app:check      # cargo check
 npm run app:build      # debug build without installer
-npm run app:release    # release build + MSI/NSIS installers
+npm run app:release    # release build + signed MSI/NSIS installers
+npm run app:latest-json # updater manifest (latest.json) from the NSIS bundle
 npm run check:ui       # node --check for ui/app.js and ui/bridge.js
 npm test               # legacy GSI server tests (tests/server_test.js)
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust module tests
@@ -152,6 +171,19 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust module tests
 - Installers: `src-tauri/target/release/bundle/`
 
 Launch flags: `--hidden` (start minimized to tray), `--no-autostart` (skip autostart registration, useful for tests).
+
+## Updates
+
+The app checks for updates via GitHub Releases: `https://github.com/r0dni/cs2-profile-checker/releases/latest/download/latest.json`. Update signatures are verified with the Tauri updater public key baked into the app. On startup (a few seconds later) and every 6 hours, when "Automatically check for and install updates" is enabled (on by default), the new version is downloaded and installed silently and the app restarts. Manually: **Settings → App updates → Check for updates** (then **Install update**).
+
+To publish an update:
+
+1. The private signing key lives outside the repository: `%USERPROFILE%\.tauri\cs2-profile-checker.key` (generate with `npx tauri signer generate -w %USERPROFILE%\.tauri\cs2-profile-checker.key --ci`; the public key is embedded in `src-tauri/tauri.conf.json`).
+2. Bump the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `ui/app.js`.
+3. Build a signed release: `npm run app:release` (the script uses the key path automatically when `TAURI_SIGNING_PRIVATE_KEY` is not set) and generate the manifest: `npm run app:latest-json`. This produces `src-tauri/target/release/bundle/latest.json` and `src-tauri/target/release/bundle/nsis/CS2-Profile-Checker_<version>_x64-setup.exe`.
+4. Publish a GitHub Release tagged `v<version>` with `CS2-Profile-Checker_<version>_x64-setup.exe`, `latest.json` and the MSI attached. Alternatively push the `v<version>` tag: `.github/workflows/release.yml` builds and publishes the signed release; add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (contents of the `.key` file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (if the key has a password).
+
+For debugging, `CS2PC_UPDATE_ENDPOINT` overrides the update endpoint.
 
 ## Data location
 
@@ -167,7 +199,8 @@ Directory: `%LOCALAPPDATA%\cs2-profile-checker\`.
 ## Structure
 
 - `ui/` — `index.html`, `bridge.js` (Tauri bridge), `app.js`, `styles.css`, `icons/`.
-- `src-tauri/src/` — `gsi.rs` (GSI server), `player_info.rs` (Steam/FACEIT/cache), `overlay.rs` (Steam overlay monitor, notes panel, scroll fix), `notes.rs`, `tags.rs`, `recent.rs`, `cloud.rs` (Yandex.Disk sync and merge), `cdp.rs`, `commands.rs`, `lib.rs`, `util.rs`.
+- `src-tauri/src/` — `gsi.rs` (GSI server), `player_info.rs` (Steam/FACEIT/cache), `overlay.rs` (Steam overlay monitor, notes panel, scroll fix), `notes.rs`, `tags.rs`, `recent.rs`, `cloud.rs` (Yandex.Disk sync and merge), `updater.rs` (update check and auto-install), `cdp.rs`, `commands.rs`, `lib.rs`, `util.rs`.
+- `scripts/` — `app-release.js` (signed release build) and `make-latest-json.js` (updater manifest); `.github/workflows/release.yml` — release CI.
 - `gsi/` — GSI config and legacy Node server; `popup.*`, `manifest.json` — legacy Chrome extension.
 - `tests/` — legacy GSI server tests and mock server.
 
